@@ -1,0 +1,2238 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>用 Claude 打造後端服務 動畫版</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700;900&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* Layout: 1920×1080 slide stage scaled into the viewport, chapter bar fixed underneath. Single dark surround by design. */
+:root {
+  --surround: #15110F;
+  --bar: #241D19;
+  --bar-line: #3A302A;
+  --chip-dim: #85766A;
+  --chip-hover: #CDBFAF;
+  --accent: #B94E26;
+  --accent-hi: #F0936B;
+  --ink: #FBF7F0;
+  --btn: #3A302A;
+  color-scheme: dark;
+}
+html, body { height: 100%; margin: 0; background: var(--surround); overflow: hidden; }
+body { font-family: 'Noto Sans TC', Arial, sans-serif; }
+#app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+#viewport { flex: 1; position: relative; overflow: hidden; min-height: 0; }
+#stage {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  transform-origin: 0 0; overflow: hidden; background: #EBE0CF;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .5);
+}
+
+/* Slide content reset: matches the slide editor's defaults */
+.slide {
+  position: absolute; inset: 0; width: 1920px; height: 1080px; box-sizing: border-box;
+  font-family: 'Noto Sans TC', Arial, sans-serif; color: #2A211C; background: #EBE0CF;
+}
+.slide:not(.shown) { visibility: hidden; }
+.slide.shown { z-index: 1; }
+.slide.current { z-index: 2; }
+.slide.leaving { pointer-events: none; }
+.slide p.has-copy { position: relative; padding-right: 150px; }
+.copy-btn {
+  position: absolute; top: 2px; right: 0; height: 40px; padding: 0 16px;
+  border: 1px solid #5C4F45; border-radius: 8px; background: #2C2622; color: #CDBFAF;
+  font: 500 20px/1 'Noto Sans TC', Arial, sans-serif; cursor: pointer; transition: background .2s, color .2s;
+}
+.copy-btn::before { content: '複製'; }
+.copy-btn:hover { background: #B94E26; border-color: #B94E26; color: #FBF7F0; }
+.copy-btn.copied { background: #2F7D4F; border-color: #2F7D4F; color: #FBF7F0; }
+.copy-btn.copied::before { content: '已複製 ✓'; }
+.copy-btn.failed::before { content: '請手動複製'; }
+.slide * { box-sizing: border-box; margin: 0; }
+.slide p { font-size: 32px; line-height: 1.4; }
+.slide h1 { font-size: 96px; line-height: 1.1; }
+.slide h2 { font-size: 64px; line-height: 1.15; }
+.slide h3 { font-size: 44px; line-height: 1.2; }
+.slide ul { padding-left: 1.1em; }
+.slide table { width: 100%; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.slide th, .slide td { border-bottom: 1px solid #DCCDB8; text-align: left; vertical-align: middle; }
+.slide th { font-weight: 700; }
+.slide tr:last-child td { border-bottom: 0; }
+.slide hr { border: 0; height: 0; }
+.slide img, .slide svg { display: block; flex-shrink: 0; }
+.slide .circle { flex-shrink: 0; }
+.slide .ico { flex-shrink: 0; display: block; }
+
+/* Ambient motion */
+.flow-r { animation: nudge-r 1.6s ease-in-out infinite; }
+.flow-l { animation: nudge-l 1.6s ease-in-out infinite; animation-delay: .8s; }
+@keyframes nudge-r { 0%, 100% { transform: translateX(-6px); opacity: .55; } 50% { transform: translateX(8px); opacity: 1; } }
+@keyframes nudge-l { 0%, 100% { transform: translateX(6px); opacity: .55; } 50% { transform: translateX(-8px); opacity: 1; } }
+.spin-slow { animation: spin 14s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.cursor {
+  display: inline-block; width: .55em; height: 1.05em; margin-left: 4px; vertical-align: -0.15em;
+  background: #EDE4D6; animation: blink 1.05s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+/* Chapter bar */
+#bar {
+  flex: none; display: flex; align-items: center; gap: 16px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: var(--bar); border-top: 1px solid var(--bar-line);
+}
+#chapters { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+#chapters::-webkit-scrollbar { display: none; }
+.chip {
+  position: relative; flex: none; display: flex; align-items: baseline; gap: 8px;
+  padding: 8px 14px 10px; border: 0; border-radius: 10px; background: transparent;
+  color: var(--chip-dim); font: 500 15px/1.2 'Noto Sans TC', Arial, sans-serif; cursor: pointer;
+  overflow: hidden; transition: background .35s, color .35s;
+}
+.chip .num { font: 700 13px/1 'JetBrains Mono', monospace; letter-spacing: 1px; }
+.chip:hover { color: var(--chip-hover); }
+.chip.done { color: #A5968A; }
+.chip.active { background: var(--accent); color: var(--ink); }
+.chip .fill {
+  position: absolute; left: 0; bottom: 0; height: 3px; width: 0;
+  background: var(--accent-hi); transition: width .45s ease;
+}
+.chip.active .fill { background: #FFD7C4; }
+#ctl { flex: none; display: flex; align-items: center; gap: 8px; }
+#count { min-width: 64px; text-align: center; color: #CDBFAF; font: 500 15px/1 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+.btn {
+  display: grid; place-items: center; height: 40px; min-width: 40px; padding: 0 12px;
+  border: 0; border-radius: 10px; background: var(--btn); color: var(--ink);
+  font: 500 14px/1 'Noto Sans TC', Arial, sans-serif; cursor: pointer; transition: background .2s, transform .1s;
+}
+.btn:hover { background: #4C3F37; }
+.btn:active { transform: scale(.94); }
+.btn.nav { width: 48px; padding: 0; background: var(--accent); }
+.btn.nav:hover { background: #CF5D32; }
+.btn.nav:disabled { background: var(--btn); color: #6E6158; cursor: default; transform: none; }
+.btn[aria-pressed="true"] { background: #5A4A40; }
+.btn:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+
+#notes {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  width: min(920px, calc(100% - 32px)); max-height: 34%; overflow: auto;
+  padding: 18px 22px; border-radius: 14px; background: rgba(36, 29, 25, .96);
+  border: 1px solid var(--bar-line); color: #E7DCCD; font-size: 16px; line-height: 1.7;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .45);
+}
+#notes b { display: block; margin-bottom: 6px; color: var(--accent-hi); font-size: 13px; letter-spacing: 2px; }
+
+@media (max-width: 1000px) {
+  .chip .label { display: none; }
+  .chip { padding: 8px 10px 10px; }
+  .btn.opt { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-r, .flow-l, .spin-slow, .cursor { animation: none; }
+}
+</style>
+
+<div id="app">
+  <main id="viewport">
+    <div id="stage">
+<section class="slide" data-ch="0" id="cover" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:112px 128px 112px;display:flex;flex-direction:column;justify-content:space-between;gap:40px">
+<div style="display:flex">
+<p style="font-size:24px;font-weight:700;letter-spacing:2px;color:#A8431F;background:#FBF7F0;border:2px solid #B94E26;border-radius:40px;padding:12px 28px">Claude × FastAPI 零基礎入門</p>
+</div>
+<div style="display:flex;gap:48px;align-items:center">
+<div style="flex:1;display:flex;flex-direction:column;gap:32px">
+<h1 style="font-family:'Noto Serif TC', Georgia, serif;font-size:96px;font-weight:900;line-height:1.2">從零開始，<br>用 Claude 打造<span style="color:#B94E26">後端服務</span></h1>
+<hr style="width:320px;border-top:6px solid #B94E26">
+<p style="font-size:30px;line-height:1.6;color:#5C4F45">給完全沒寫過程式的人：看懂資料怎麼流動，<br>請 Claude 寫出第一個 API，再讀懂它寫了什麼。</p>
+</div>
+<div style="width:520px;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/claude.png" alt="Claude" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">drink-shop — claude</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:20px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> claude</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">&gt;</span> 幫我用 FastAPI 做一個<br>&#160;&#160;飲料店點單 API</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#A89A8A;white-space:nowrap"><span style="color:#9CCB8B">●</span> 建立 main.py<br><span style="color:#9CCB8B">●</span> 建立資料表 orders<br><span style="color:#9CCB8B">●</span> 啟動 http://127.0.0.1:8000</p>
+</div>
+</div>
+</div>
+<div style="display:flex;justify-content:space-between;align-items:center">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#5C4F45">Client → Web Server → Database</p>
+<p style="font-size:24px;color:#6B5B4E">Python · FastAPI · SQLAlchemy · SQLite</p>
+</div>
+</section>
+<section class="slide" data-ch="0" id="agenda" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 112px;display:flex;flex-direction:column;gap:64px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">課程地圖</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">七個章節，從看懂到做出來</h2>
+</div>
+<div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:24px">
+<div style="display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:32px 28px 36px">
+<p style="width:64px;height:64px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:64px">01</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">網路運作</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">為什麼需要後端、資料怎麼流動</p>
+</div>
+</div>
+<div style="display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:32px 28px 36px">
+<p style="width:64px;height:64px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:64px">02</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">選對工具</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">Python、FastAPI 與開發環境</p>
+</div>
+</div>
+<div style="display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:32px 28px 36px">
+<p style="width:64px;height:64px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:64px">03</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">認識資料庫</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">SQLite 與 SQLAlchemy</p>
+</div>
+</div>
+<div style="display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:32px 28px 36px">
+<p style="width:64px;height:64px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:64px">04</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">專案長相</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">小、中、大專案的檔案結構</p>
+</div>
+</div>
+<div style="display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:32px 28px 36px">
+<p style="width:64px;height:64px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:64px">05</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">動手實作</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">請 Claude 做出點單 API 與網頁</p>
+</div>
+</div>
+<div style="display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:32px 28px 36px">
+<p style="width:64px;height:64px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:64px">06</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">登入與安全</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">帳號、權限、訂單歸屬與操作紀錄</p>
+</div>
+</div>
+<div style="display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:32px 28px 36px">
+<p style="width:64px;height:64px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:64px">07</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">下一步</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">課後練習、名詞表、延伸主題</p>
+</div>
+</div>
+<p style="font-size:30px;line-height:1.5;color:#2A211C;border:2px dashed #C9B69C;border-radius:16px;padding:28px 28px">先看懂流程，再請 Claude 動手，最後<span style="color:#A8431F"><b>讀懂它寫了什麼</b></span>。</p>
+</div>
+</section>
+<section class="slide" data-ch="1" id="why-backend" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:96px 128px 88px;display:flex;flex-direction:column;gap:40px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">01 · 網路怎麼運作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">為什麼網頁需要後端？</h2>
+</div>
+<div style="display:flex;gap:32px;align-items:stretch">
+<div style="flex:1;display:flex;flex-direction:column;gap:14px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:28px 36px 32px">
+<div style="display:flex;gap:16px;align-items:center"><p style="font-size:22px;font-weight:700;letter-spacing:1px;color:#FBF7F0;background:#6B5B4E;border-radius:40px;padding:6px 20px">A · 只有網頁</p><p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#5C4F45">step1/no-backend.html</p></div>
+<p style="font-size:28px;line-height:1.5;color:#5C4F45">打開網頁 → 點兩杯 → 按 F5 重新整理</p>
+<p style="font-family:'Noto Serif TC', Georgia, serif;font-size:44px;font-weight:900;color:#A8431F">訂單全部消失</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:14px;background:#FBF7F0;border:2px solid #B94E26;border-radius:16px;padding:28px 36px 32px">
+<div style="display:flex;gap:16px;align-items:center"><p style="font-size:22px;font-weight:700;letter-spacing:1px;color:#FBF7F0;background:#B94E26;border-radius:40px;padding:6px 20px">B · 網頁 + 後端</p><p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#5C4F45">http://127.0.0.1:8000/</p></div>
+<p style="font-size:28px;line-height:1.5;color:#5C4F45">打開網頁 → 點兩杯 → 按 F5 重新整理</p>
+<p style="font-family:'Noto Serif TC', Georgia, serif;font-size:44px;font-weight:900;color:#2F7D4F">訂單還在</p>
+</div>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:1080px;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">視窗 2：不用網頁，也能點單</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px;padding:28px 32px 32px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -X POST http://127.0.0.1:8000/orders \<br>&#160;&#160;&#160;&#160;-H "Content-Type: application/json" \<br>&#160;&#160;&#160;&#160;-d '{"drink": "冬瓜檸檬", "qty": 3}'</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#9CCB8B;white-space:nowrap;padding:0px 0px 16px">{"drink":"冬瓜檸檬","sugar":"半糖","qty":3,"id":3,"done":false}</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl http://127.0.0.1:8000/orders</p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">差在資料放在哪裡</p>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45"><b style="color:#2A211C">A</b>：資料只放在網頁自己身上，重新整理就整頁重來。<br><b style="color:#2A211C">B</b>：資料交給後端存進資料庫，網頁每次打開都去跟後端要。用 curl 點的冬瓜檸檬，B 重新整理也看得到。</p>
+<p style="font-size:26px;line-height:1.6;color:#2A211C;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:18px 24px">後端的工作：<span style="color:#A8431F"><b>替所有人保管資料</b></span>。<br>接下來看它是怎麼做到的。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="1" id="restaurant" style="display:flex; flex-direction:column; gap:40px; justify-content:space-between; padding:104px 128px; background:#ebe0cf">
+  <div style="display:flex; flex-direction:column; gap:16px">
+    <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; font-weight:700; letter-spacing:4px; color:#a8431f">01 · 網路怎麼運作</p>
+    <h2 style="font-family:'Noto Serif TC', Georgia, serif; font-size:64px; font-weight:900; line-height:1.15; color:#2a211c">把網站想成一間飲料店</h2>
+  </div>
+  <div style="display:flex; flex-direction:row; gap:24px">
+    <div style="display:flex; flex-direction:row; gap:24px; align-items:center; flex:1; padding:32px 28px; background:#fbf7f0; border:1px solid #dccdb8; border-radius:16px">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" aria-label="手機" style="width:160px; height:160px"><rect x="46" y="12" width="68" height="136" rx="12" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><rect x="57" y="30" width="46" height="62" rx="4" fill="#F6E3D5"/><rect x="62" y="102" width="36" height="14" rx="7" fill="#B94E26"/><circle cx="80" cy="132" r="5" fill="#2A211C"/></svg>
+      <div style="display:flex; flex-direction:column; gap:10px; flex:1">
+        <p style="font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; font-weight:700; letter-spacing:2px; color:#a8431f">CLIENT</p>
+        <h3 style="font-family:'Noto Serif TC', Georgia, serif; font-size:40px; font-weight:700; line-height:1.2; color:#2a211c">客人</h3>
+      </div>
+    </div>
+    <div style="width:196px; display:flex; flex-direction:column; gap:8px; justify-content:center">
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; text-align:center; color:#5c4f45">點餐 Request</p>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:40px; line-height:1; text-align:center; color:#b94e26">→</p>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:40px; line-height:1; text-align:center; color:#b94e26">←</p>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; text-align:center; color:#5c4f45">上菜 Response</p>
+    </div>
+    <div style="display:flex; flex-direction:row; gap:24px; align-items:center; flex:1; padding:32px 28px; background:#fbf7f0; border:2px solid #b94e26; border-radius:16px">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" aria-label="店員站在櫃台後" style="width:160px; height:160px"><rect x="24" y="58" width="112" height="86" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><path d="M14 60 L28 22 H132 L146 60 Z" fill="#B94E26" stroke="#2A211C" stroke-width="5" stroke-linejoin="round"/><path d="M56 24 L50 58 M80 24 V58 M104 24 L110 58" stroke="#FBF7F0" stroke-width="5"/><circle cx="80" cy="88" r="13" fill="#F6E3D5" stroke="#2A211C" stroke-width="5"/><path d="M54 126 Q80 92 106 126" fill="#F6E3D5" stroke="#2A211C" stroke-width="5"/><rect x="14" y="120" width="132" height="26" rx="4" fill="#DCCDB8" stroke="#2A211C" stroke-width="5"/></svg>
+      <div style="display:flex; flex-direction:column; gap:10px; flex:1">
+        <p style="font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; font-weight:700; letter-spacing:2px; white-space:nowrap; color:#a8431f">WEB SERVER</p>
+        <h3 style="font-family:'Noto Serif TC', Georgia, serif; font-size:40px; font-weight:700; line-height:1.2; color:#2a211c">店員</h3>
+      </div>
+    </div>
+    <div style="width:196px; display:flex; flex-direction:column; gap:8px; justify-content:center">
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; text-align:center; color:#5c4f45">查帳 Query</p>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:40px; line-height:1; text-align:center; color:#b94e26">→</p>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:40px; line-height:1; text-align:center; color:#b94e26">←</p>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; text-align:center; color:#5c4f45">資料 Data</p>
+    </div>
+    <div style="display:flex; flex-direction:row; gap:24px; align-items:center; flex:1; padding:32px 28px; background:#fbf7f0; border:2px solid #b94e26; border-radius:16px">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" aria-label="訂單簿" style="width:160px; height:160px"><rect x="36" y="16" width="100" height="128" rx="8" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><path d="M60 16 V144" stroke="#B94E26" stroke-width="5"/><path d="M74 48 H120 M74 72 H120 M74 96 H120 M74 120 H104" stroke="#DCCDB8" stroke-width="5" stroke-linecap="round"/><path d="M26 44 H46 M26 80 H46 M26 116 H46" stroke="#2A211C" stroke-width="5" stroke-linecap="round"/></svg>
+      <div style="display:flex; flex-direction:column; gap:10px; flex:1">
+        <p style="font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; font-weight:700; letter-spacing:2px; color:#a8431f">DATABASE</p>
+        <h3 style="font-family:'Noto Serif TC', Georgia, serif; font-size:40px; font-weight:700; line-height:1.2; color:#2a211c">訂單簿</h3>
+      </div>
+    </div>
+  </div>
+  <div style="display:flex; flex-direction:row; gap:24px">
+    <p style="flex:1; font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; line-height:1.5; color:#5c4f45">瀏覽器、手機 App。<br>負責「點餐」。</p>
+    <div style="flex:0 1 196px"></div>
+    <p style="flex:1; font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; line-height:1.5; color:#5c4f45">接單、檢查、照規則<br>處理，再回覆客人。</p>
+    <div style="flex:0 1 196px"></div>
+    <p style="flex:1; font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; line-height:1.5; color:#5c4f45">把資料長久保存，<br>關機也不會消失。</p>
+  </div>
+  <p style="font-family:'Noto Serif TC', Georgia, serif; font-size:40px; font-weight:700; line-height:1.4; color:#2a211c">後端 = 店員 + 訂單簿。這堂課要做的，就是橘色框起來的這兩塊。</p>
+</section>
+<section class="slide" data-ch="1" id="journey" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 112px;display:flex;flex-direction:column;gap:56px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">01 · 網路怎麼運作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">一次請求的四個步驟</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="flex:1;display:flex;flex-direction:column;gap:32px">
+<div style="display:flex;gap:24px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">1</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">Client 送出請求</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">GET /orders：我要看所有訂單</p>
+</div>
+</div>
+<div style="display:flex;gap:24px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">2</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">Server 找到對應的函式</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">網址加上動作，決定由哪一段程式處理</p>
+</div>
+</div>
+<div style="display:flex;gap:24px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">3</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">函式向資料庫要資料</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">用 SQL 這種語言跟資料庫說話</p>
+</div>
+</div>
+<div style="display:flex;gap:24px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">4</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">Server 回傳 JSON</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">附上狀態碼，告訴 Client 成功或失敗</p>
+</div>
+</div>
+</div>
+<div style="width:760px;display:flex;flex-direction:column;gap:24px">
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">client — zsh</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl http://127.0.0.1:8000/orders</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#9CCB8B;white-space:nowrap">[{"drink":"珍珠奶茶","sugar":"微糖",<br>&#160;&#160;"qty":2,"id":1,"done":false}]</p>
+</div>
+</div>
+<p style="font-size:24px;line-height:1.5;color:#6B5B4E">這是第四章你會親手做出的服務，以及它真實的回應。<br>curl 是在終端機裡扮演 Client 的小工具。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="1" id="http-verbs" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 112px;display:flex;flex-direction:column;justify-content:space-between;gap:40px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">01 · 網路怎麼運作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">請求只有四種基本動作</h2>
+</div>
+<table style="font-size:30px;color:#2A211C;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px">
+<tr style="background:#EADFCE">
+<th style="width:16%;text-align:left;padding:22px 28px">動作</th>
+<th style="width:14%;text-align:left;padding:22px 28px">意思</th>
+<th style="width:36%;text-align:left;padding:22px 28px">飲料店的例子</th>
+<th style="width:34%;text-align:left;padding:22px 28px">請求長這樣</th>
+</tr>
+<tr>
+<td style="padding:22px 28px;color:#A8431F">GET</td>
+<td style="padding:22px 28px">讀取</td>
+<td style="padding:22px 28px">看目前有哪些訂單</td>
+<td style="padding:22px 28px">GET /orders</td>
+</tr>
+<tr>
+<td style="padding:22px 28px;color:#A8431F">POST</td>
+<td style="padding:22px 28px">新增</td>
+<td style="padding:22px 28px">點一杯新的飲料</td>
+<td style="padding:22px 28px">POST /orders</td>
+</tr>
+<tr>
+<td style="padding:22px 28px;color:#A8431F">PATCH</td>
+<td style="padding:22px 28px">修改</td>
+<td style="padding:22px 28px">把 1 號訂單標成已完成</td>
+<td style="padding:22px 28px">PATCH /orders/1/done</td>
+</tr>
+<tr>
+<td style="padding:22px 28px;color:#A8431F">DELETE</td>
+<td style="padding:22px 28px">刪除</td>
+<td style="padding:22px 28px">取消 1 號訂單</td>
+<td style="padding:22px 28px">DELETE /orders/1</td>
+</tr>
+</table>
+<p style="font-size:30px;line-height:1.6;color:#2A211C;background:#FBF7F0;border:2px dashed #DCCDB8;border-radius:16px;padding:28px 40px">新增、讀取、修改、刪除合稱 <span style="color:#A8431F"><b>CRUD</b></span>（Create、Read、Update、Delete）。<br>幾乎所有後端服務，都是在對資料做這四件事。</p>
+</section>
+<section class="slide" data-ch="1" id="json-status" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 112px;display:flex;flex-direction:column;gap:48px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">01 · 網路怎麼運作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">回應裡有兩樣東西：狀態碼與 JSON</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:960px;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">client — zsh</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -i -X POST http://127.0.0.1:8000/orders \<br>&#160;&#160;&#160;&#160;-H "Content-Type: application/json" \<br>&#160;&#160;&#160;&#160;-d '{"drink": "珍珠奶茶", "sugar": "微糖", "qty": 2}'</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#E8C56B;white-space:nowrap">HTTP/1.1 201 Created</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#A89A8A;white-space:nowrap">…（其餘標頭省略）</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#9CCB8B;white-space:nowrap">{"drink":"珍珠奶茶","sugar":"微糖","qty":2,<br>&#160;"id":1,"done":false}</p>
+</div>
+</div>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45"><span style="color:#A8431F"><b>JSON</b></span>：用 { } 包住一組「名稱: 值」。網頁、手機 App、後端都看得懂，<br>是大家交換資料的共同格式。黃色那行是狀態碼，綠色那段是 JSON。</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:16px 36px 20px">
+<div style="display:flex;align-items:center;gap:24px;padding:18px 0px;border-bottom:1px solid #DCCDB8">
+<p style="width:104px;font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:900;color:#A8431F">200</p>
+<p style="flex:1;font-size:30px">成功</p>
+</div>
+<div style="display:flex;align-items:center;gap:24px;padding:18px 0px;border-bottom:1px solid #DCCDB8">
+<p style="width:104px;font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:900;color:#A8431F">201</p>
+<p style="flex:1;font-size:30px">新增成功</p>
+</div>
+<div style="display:flex;align-items:center;gap:24px;padding:18px 0px;border-bottom:1px solid #DCCDB8">
+<p style="width:104px;font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:900;color:#A8431F">404</p>
+<p style="flex:1;font-size:30px">找不到這筆資料</p>
+</div>
+<div style="display:flex;align-items:center;gap:24px;padding:18px 0px;border-bottom:1px solid #DCCDB8">
+<p style="width:104px;font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:900;color:#A8431F">422</p>
+<p style="flex:1;font-size:30px">送來的資料格式不對</p>
+</div>
+<div style="display:flex;align-items:center;gap:24px;padding:18px 0px;border-bottom:1px solid #DCCDB8">
+<p style="width:104px;font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:900;color:#A8431F">500</p>
+<p style="flex:1;font-size:30px">伺服器的程式出錯</p>
+</div>
+<p style="font-size:24px;line-height:1.6;color:#6B5B4E;padding:20px 0px 8px">2 開頭：成功。4 開頭：Client 送錯了。<br>5 開頭：Server 自己壞了。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="2" id="compare" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 112px;display:flex;flex-direction:column;justify-content:space-between;gap:32px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">02 · 選對工具</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">三個 Python 框架，各有擅長</h2>
+<p style="font-size:30px;line-height:1.6;color:#5C4F45">框架就像已經裝潢好的店面：櫃台、水電都備妥，你只要專心做飲料。</p>
+</div>
+<table style="font-size:30px;color:#2A211C;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px">
+<tr style="background:#DCCDB8">
+<th style="width:13%;text-align:left;padding:20px 24px">框架</th>
+<th style="width:9%;text-align:left;padding:20px 24px">誕生</th>
+<th style="width:23%;text-align:left;padding:20px 24px">定位</th>
+<th style="width:30%;text-align:left;padding:20px 24px">一開始就有的功能</th>
+<th style="width:25%;text-align:left;padding:20px 24px">適合</th>
+</tr>
+<tr>
+<td style="padding:20px 24px">Flask</td>
+<td style="padding:20px 24px">2010</td>
+<td style="padding:20px 24px">極簡，零件自己挑</td>
+<td style="padding:20px 24px">路由、網頁樣板</td>
+<td style="padding:20px 24px">小工具、喜歡自己組</td>
+</tr>
+<tr>
+<td style="padding:20px 24px">Django</td>
+<td style="padding:20px 24px">2005</td>
+<td style="padding:20px 24px">全配，什麼都有</td>
+<td style="padding:20px 24px">資料庫、管理後台、登入</td>
+<td style="padding:20px 24px">內容網站、大型網站</td>
+</tr>
+<tr style="background:#F6E3D5">
+<td style="padding:20px 24px;color:#A8431F">FastAPI</td>
+<td style="padding:20px 24px">2018</td>
+<td style="padding:20px 24px">專門做 API</td>
+<td style="padding:20px 24px">自動文件、資料檢查</td>
+<td style="padding:20px 24px">API 服務、AI 應用</td>
+</tr>
+</table>
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;color:#A8431F">這堂課選 FastAPI，因為</p>
+<div style="display:flex;gap:24px">
+<p style="flex:1;font-size:30px;line-height:1.4;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 28px">自動產生可操作的說明文件</p>
+<p style="flex:1;font-size:30px;line-height:1.4;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 28px">資料填錯，會直接說錯在哪</p>
+<p style="flex:1;font-size:30px;line-height:1.4;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 28px">程式碼短，初學者也讀得懂</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="2" id="setup" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 104px;display:flex;flex-direction:column;justify-content:space-between;gap:36px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">02 · 選對工具</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">開工前，裝好兩樣東西</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="flex:1;display:flex;flex-direction:column;gap:16px">
+<p style="font-size:30px;font-weight:700">① Claude Code：會寫程式的助手</p>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">~ — zsh</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#458A52"># 先確認電腦裡有 Python</span><br><span style="color:#F0936B">$</span> python3 --version</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#458A52"># 安裝 Claude Code</span><br><span style="color:#F0936B">$</span> curl -fsSL https://claude.ai/install.sh | bash</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#458A52"># 有印出版本號，就代表裝好了</span><br><span style="color:#F0936B">$</span> claude --version</p>
+</div>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:16px">
+<p style="font-size:30px;font-weight:700">② 專案資料夾與套件</p>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">drink-shop — zsh</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#458A52"># 建立專案資料夾並走進去</span><br><span style="color:#F0936B">$</span> mkdir drink-shop &amp;&amp; cd drink-shop</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#458A52"># 建立並啟用這個專案專用的環境</span><br><span style="color:#F0936B">$</span> python3 -m venv .venv<br><span style="color:#F0936B">$</span> source .venv/bin/activate</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#458A52"># 安裝 FastAPI 與 SQLAlchemy</span><br><span style="color:#9CCB8B">(.venv)</span> <span style="color:#F0936B">$</span> pip install "fastapi[standard]" sqlalchemy</p>
+</div>
+</div>
+</div>
+</div>
+<div style="display:flex;gap:48px">
+<p style="flex:1;font-size:24px;line-height:1.6;color:#5C4F45;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:20px 28px"><b>Windows</b> 的安裝指令不同，在 PowerShell 執行：<br>irm https://claude.ai/install.ps1 | iex</p>
+<p style="flex:1;font-size:24px;line-height:1.6;color:#5C4F45;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:20px 28px"><b>帳號</b>：Claude Code 需要 Pro、Max、Team、Enterprise<br>或 Console 帳號，免費方案無法使用。</p>
+</div>
+</section>
+<section class="slide" data-ch="2" id="hello" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 112px;display:flex;flex-direction:column;gap:48px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">02 · 選對工具</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">第一個 API：只要幾行程式</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:760px;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">main.py</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:24px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#569CD6">from</span> fastapi <span style="color:#569CD6">import</span> FastAPI</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap">app = FastAPI()</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#DCDCAA">@app.get</span>(<span style="color:#CE9178">"/"</span>)<br><span style="color:#569CD6">def</span> home():<br>&#160;&#160;&#160;&#160;<span style="color:#569CD6">return</span> {<span style="color:#CE9178">"message"</span>: <span style="color:#CE9178">"歡迎光臨！"</span>}</p>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px">
+<p style="font-size:24px;line-height:1.5;color:#5C4F45"><b>app = FastAPI()</b>：開一間店。</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45"><b>@app.get("/")</b>：有人用 GET 來到首頁時，執行下面的函式。</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45"><b>return</b>：回傳的內容，FastAPI 會自動轉成 JSON。</p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:24px">
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">視窗 1：啟動伺服器</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;padding:28px 32px 32px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#9CCB8B">(.venv)</span> <span style="color:#F0936B">$</span> fastapi dev main.py</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#A89A8A;white-space:nowrap">Server started at http://127.0.0.1:8000<br>Documentation at http://127.0.0.1:8000/docs</p>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">視窗 2：扮演客人</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;padding:28px 32px 32px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl http://127.0.0.1:8000/</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#9CCB8B;white-space:nowrap">{"message":"歡迎光臨！"}</p>
+</div>
+</div>
+<p style="font-size:24px;line-height:1.5;color:#6B5B4E">伺服器會佔住一個視窗，測試時要另開一個。按 Ctrl+C 可以關掉伺服器。<br>也可以直接用瀏覽器打開 http://127.0.0.1:8000/。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="2" id="docs" style="display:flex; flex-direction:column; gap:44px; padding:104px 128px; background:#ebe0cf">
+  <div style="display:flex; flex-direction:column; gap:16px">
+    <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; font-weight:700; letter-spacing:4px; color:#a8431f">02 · 選對工具</p>
+    <h2 style="font-family:'Noto Serif TC', Georgia, serif; font-size:64px; font-weight:900; line-height:1.15; color:#2a211c">FastAPI 送你一份會動的說明書</h2>
+  </div>
+  <div style="display:flex; flex-direction:row; gap:48px; align-items:start">
+    <div style="width:1000px; display:flex; flex-direction:column; gap:16px">
+      <div style="display:flex; flex-direction:column; background:#fbf7f0; border:1px solid #dccdb8; border-radius:16px; box-shadow:0 16px 40px #2a211c24; overflow:hidden">
+        <div style="display:flex; flex-direction:row; gap:12px; align-items:center; padding:14px 24px; background:#5c4f45">
+          <div style="width:18px; height:18px; display:flex; flex-direction:column; background:#ff5f57; border-radius:256px">
+          </div>
+          <div style="width:18px; height:18px; display:flex; flex-direction:column; background:#febc2e; border-radius:256px">
+          </div>
+          <div style="width:18px; height:18px; display:flex; flex-direction:column; background:#28c840; border-radius:256px">
+          </div>
+          <p style="flex:1; padding:6px 24px; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; color:#5c4f45; background:#fbf7f0; border-radius:24px">127.0.0.1:8000/docs</p>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:12px; padding:28px 32px 32px">
+          <h3 style="font-family:'Noto Serif TC', Georgia, serif; font-size:40px; font-weight:700; line-height:1.3; color:#2a211c">飲料店點單 API</h3>
+          <div style="display:flex; flex-direction:row; gap:20px; align-items:center; padding:12px 16px; border:1px solid #dccdb8; border-radius:8px">
+            <p style="width:120px; padding:4px 0; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; font-weight:700; text-align:center; color:#fbf7f0; background:#2f7d4f; border-radius:6px">POST</p>
+            <p style="flex:1; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; color:#2a211c">/orders</p>
+            <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; color:#6b5b4e">Create Order</p>
+          </div>
+          <div style="display:flex; flex-direction:row; gap:20px; align-items:center; padding:12px 16px; border:1px solid #dccdb8; border-radius:8px">
+            <p style="width:120px; padding:4px 0; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; font-weight:700; text-align:center; color:#fbf7f0; background:#2b6cb0; border-radius:6px">GET</p>
+            <p style="flex:1; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; color:#2a211c">/orders</p>
+            <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; color:#6b5b4e">List Orders</p>
+          </div>
+          <div style="display:flex; flex-direction:row; gap:20px; align-items:center; padding:12px 16px; border:1px solid #dccdb8; border-radius:8px">
+            <p style="width:120px; padding:4px 0; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; font-weight:700; text-align:center; color:#fbf7f0; background:#2b6cb0; border-radius:6px">GET</p>
+            <p style="flex:1; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; color:#2a211c">/orders/{order_id}</p>
+            <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; color:#6b5b4e">Get Order</p>
+          </div>
+          <div style="display:flex; flex-direction:row; gap:20px; align-items:center; padding:12px 16px; border:1px solid #dccdb8; border-radius:8px">
+            <p style="width:120px; padding:4px 0; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; font-weight:700; text-align:center; color:#fbf7f0; background:#1f7a72; border-radius:6px">PATCH</p>
+            <p style="flex:1; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; color:#2a211c">/orders/{order_id}/done</p>
+            <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; color:#6b5b4e">Finish Order</p>
+          </div>
+          <div style="display:flex; flex-direction:row; gap:20px; align-items:center; padding:12px 16px; border:1px solid #dccdb8; border-radius:8px">
+            <p style="width:120px; padding:4px 0; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; font-weight:700; text-align:center; color:#fbf7f0; background:#b5382e; border-radius:6px">DELETE</p>
+            <p style="flex:1; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; color:#2a211c">/orders/{order_id}</p>
+            <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; color:#6b5b4e">Delete Order</p>
+          </div>
+        </div>
+      </div>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; color:#6b5b4e">示意圖。實際畫面是 FastAPI 內建的互動文件（Swagger UI）。</p>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:36px; flex:1">
+      <div style="display:flex; flex-direction:column; gap:8px">
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; font-weight:700; line-height:1.4; color:#2a211c">打開 /docs 就看得到</p>
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; line-height:1.5; color:#5c4f45">每一支 API 的網址、要送什麼資料、會回什麼。</p>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px">
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; font-weight:700; line-height:1.4; color:#2a211c">按 Try it out 直接測試</p>
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; line-height:1.5; color:#5c4f45">不用寫網頁，也不用背 curl 指令，填表單就能送出請求。</p>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px">
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; font-weight:700; line-height:1.4; color:#2a211c">程式一改，文件跟著更新</p>
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; line-height:1.5; color:#5c4f45">文件是從程式碼自動產生的，不會跟實際行為對不上。</p>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="slide" data-ch="3" id="db-what" style="display:flex; flex-direction:column; gap:48px; padding:104px 128px; background:#ebe0cf">
+  <div style="display:flex; flex-direction:column; gap:16px">
+    <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; font-weight:700; letter-spacing:4px; color:#a8431f">03 · 認識資料庫</p>
+    <h2 style="font-family:'Noto Serif TC', Georgia, serif; font-size:64px; font-weight:900; line-height:1.15; color:#2a211c">資料庫：一本有規矩的訂單簿</h2>
+  </div>
+  <div style="display:flex; flex-direction:row; gap:48px; align-items:start">
+    <div style="width:680px; display:flex; flex-direction:column; gap:32px">
+      <div style="display:flex; flex-direction:row; gap:24px; align-items:center; padding:28px 32px; background:#fbf7f0; border:1px solid #dccdb8; border-radius:16px">
+        <div style="display:flex; flex-direction:column; gap:8px; align-items:center; flex:1">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" aria-label="訂單簿" style="width:160px; height:160px"><rect x="36" y="16" width="100" height="128" rx="8" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><path d="M60 16 V144" stroke="#B94E26" stroke-width="5"/><path d="M74 48 H120 M74 72 H120 M74 96 H120 M74 120 H104" stroke="#DCCDB8" stroke-width="5" stroke-linecap="round"/><path d="M26 44 H46 M26 80 H46 M26 116 H46" stroke="#2A211C" stroke-width="5" stroke-linecap="round"/></svg>
+          <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; text-align:center; color:#5c4f45">飲料店的訂單簿</p>
+        </div>
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:40px; color:#b94e26">→</p>
+        <div style="display:flex; flex-direction:column; gap:8px; align-items:center; flex:1">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" aria-label="資料庫的圓柱圖示" style="width:160px; height:160px"><path d="M32 40 V120 A48 16 0 0 0 128 120 V40" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><ellipse cx="80" cy="40" rx="48" ry="16" fill="#F6E3D5" stroke="#2A211C" stroke-width="5"/><path d="M32 67 A48 16 0 0 0 128 67 M32 94 A48 16 0 0 0 128 94" fill="none" stroke="#2A211C" stroke-width="5"/></svg>
+          <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; text-align:center; color:#5c4f45">資料庫，習慣畫成圓柱</p>
+        </div>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:12px">
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; font-weight:700; line-height:1.4; color:#2a211c">為什麼不用 Excel 或記事本就好？</p>
+        <ul style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; line-height:1.7; color:#5c4f45">
+          <li>很多人同時讀寫，也不會互相蓋掉</li>
+          <li>幾百萬筆資料，照樣很快找到</li>
+          <li>每一欄有固定型別，亂填會被擋下來</li>
+        </ul>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:20px; flex:1">
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; font-weight:700; line-height:1.4; color:#2a211c">一張資料表（Table）：orders</p>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; color:#a8431f">↓ 每一欄（Column）放同一種資料，例如飲料名稱</p>
+      <table style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; color:#2a211c; background:#fbf7f0; border:1px solid #dccdb8; border-radius:16px">
+        <tr style="background:#eadfce"><th style="padding:18px 24px; width:14%">id</th><th style="padding:18px 24px; width:30%">drink</th><th style="padding:18px 24px; width:22%">sugar</th><th style="padding:18px 24px; width:16%">qty</th><th style="padding:18px 24px; width:18%">done</th></tr>
+        <tr><td style="padding:18px 24px">1</td><td style="padding:18px 24px">珍珠奶茶</td><td style="padding:18px 24px">微糖</td><td style="padding:18px 24px">2</td><td style="padding:18px 24px">1</td></tr>
+        <tr style="background:#f6e3d5"><td style="padding:18px 24px">2</td><td style="padding:18px 24px">四季春</td><td style="padding:18px 24px">半糖</td><td style="padding:18px 24px">1</td><td style="padding:18px 24px">0</td></tr>
+        <tr><td style="padding:18px 24px">3</td><td style="padding:18px 24px">冬瓜檸檬</td><td style="padding:18px 24px">微糖</td><td style="padding:18px 24px">1</td><td style="padding:18px 24px">0</td></tr>
+      </table>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; color:#a8431f">← 橘底這一列（Row）是一筆資料：2 號訂單</p>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; line-height:1.6; color:#5c4f45">一個資料庫可以放很多張表，例如 orders 放訂單、users 放帳號。<br>done 欄的 1 代表做好了，0 代表還沒。</p>
+    </div>
+  </div>
+</section>
+<section class="slide" data-ch="3" id="db-choices" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;justify-content:space-between;gap:36px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">03 · 認識資料庫</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">三種常見的資料庫，為什麼先學 SQLite</h2>
+</div>
+<div style="display:flex;gap:24px;align-items:stretch">
+<div style="flex:1;display:flex;flex-direction:column;gap:16px;background:#FBF7F0;border:2px solid #B94E26;border-radius:16px;padding:28px 32px 32px">
+<div style="display:flex;gap:20px;align-items:center">
+<svg width="160" height="160" viewBox="0 0 160 160" aria-label="一個檔案"><path d="M38 14 H98 L124 40 V146 H38 Z" fill="#FBF7F0" stroke="#2A211C" stroke-width="5" stroke-linejoin="round"/><path d="M98 14 V40 H124" fill="none" stroke="#2A211C" stroke-width="5" stroke-linejoin="round"/><path d="M57 80 V114 A24 9 0 0 0 105 114 V80" fill="#F6E3D5" stroke="#B94E26" stroke-width="5"/><ellipse cx="81" cy="80" rx="24" ry="9" fill="#FBF7F0" stroke="#B94E26" stroke-width="5"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">SQLite</h3>
+<p style="font-size:24px;font-weight:700;color:#A8431F">抽屜裡的一本訂單簿</p>
+</div>
+</div>
+<ul style="font-size:24px;line-height:1.7;color:#5C4F45">
+<li>一個檔案就是整個資料庫</li>
+<li>Python 內建，不用另外安裝</li>
+<li>不用帳號密碼，打開就能用</li>
+</ul>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:16px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:28px 32px 32px">
+<div style="display:flex;gap:20px;align-items:center">
+<svg width="160" height="160" viewBox="0 0 160 160" aria-label="伺服器機櫃"><rect x="26" y="16" width="108" height="36" rx="6" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><rect x="26" y="62" width="108" height="36" rx="6" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><rect x="26" y="108" width="108" height="36" rx="6" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><circle cx="46" cy="34" r="5" fill="#B94E26"/><circle cx="46" cy="80" r="5" fill="#B94E26"/><circle cx="46" cy="126" r="5" fill="#B94E26"/><path d="M66 34 H114 M66 80 H114 M66 126 H114" stroke="#DCCDB8" stroke-width="5" stroke-linecap="round"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">MySQL</h3>
+<p style="font-size:24px;font-weight:700;color:#A8431F">有管理員的檔案室</p>
+</div>
+</div>
+<ul style="font-size:24px;line-height:1.7;color:#5C4F45">
+<li>要另外安裝，並讓它一直開著</li>
+<li>要建立帳號、設定誰能連進來</li>
+<li>很多網站與公司都在用</li>
+</ul>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:16px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:28px 32px 32px">
+<div style="display:flex;gap:20px;align-items:center">
+<svg width="160" height="160" viewBox="0 0 160 160" aria-label="伺服器機櫃"><rect x="26" y="16" width="108" height="36" rx="6" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><rect x="26" y="62" width="108" height="36" rx="6" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><rect x="26" y="108" width="108" height="36" rx="6" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><circle cx="46" cy="34" r="5" fill="#B94E26"/><circle cx="46" cy="80" r="5" fill="#B94E26"/><circle cx="46" cy="126" r="5" fill="#B94E26"/><path d="M66 34 H114 M66 80 H114 M66 126 H114" stroke="#DCCDB8" stroke-width="5" stroke-linecap="round"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">PostgreSQL</h3>
+<p style="font-size:24px;font-weight:700;color:#A8431F">有管理員的檔案室</p>
+</div>
+</div>
+<ul style="font-size:24px;line-height:1.7;color:#5C4F45">
+<li>同樣要安裝伺服器、建立帳號</li>
+<li>功能完整，對資料格式要求嚴謹</li>
+<li>新專案常見的選擇</li>
+</ul>
+</div>
+</div>
+<p style="font-size:30px;line-height:1.6;color:#2A211C;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:24px 40px">這堂課用 <span style="color:#A8431F"><b>SQLite</b></span>：零安裝，把心力留給後端觀念。MySQL、PostgreSQL 要用得正確，<br>還得另外學安裝設定、帳號權限，以及它們各自不同的語法。</p>
+</section>
+<section class="slide" data-ch="3" id="db-dialect" style="display:flex; flex-direction:column; gap:36px; justify-content:space-between; padding:104px 128px 96px; background:#ebe0cf">
+  <div style="display:flex; flex-direction:column; gap:16px">
+    <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; font-weight:700; letter-spacing:4px; color:#a8431f">03 · 認識資料庫</p>
+    <h2 style="font-family:'Noto Serif TC', Georgia, serif; font-size:64px; font-weight:900; line-height:1.15; color:#2a211c">同一張資料表，三種資料庫三種寫法</h2>
+  </div>
+  <div style="display:flex; flex-direction:row; gap:16px; align-items:start">
+    <div style="width:520px; display:flex; flex-direction:column; background:#1e1e1e; border-radius:16px; box-shadow:0 24px 48px #2a211c47; overflow:hidden">
+      <div style="display:flex; flex-direction:row; gap:12px; align-items:center; padding:18px 24px; background:#3c3c3c">
+        <img src="img/vscode.png" alt="Visual Studio Code" style="width:32px; height:32px; object-fit:contain">
+        <p style="flex:1; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; text-align:center; color:#a89a8a">SQLite</p>
+      </div>
+      <div style="display:flex; flex-direction:column; padding:24px 28px 28px">
+        <p style="font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; line-height:1.5; white-space:nowrap; color:#ede4d6">CREATE TABLE orders (<br><span style="color:#e8c56b">id INTEGER NOT NULL,</span><br>drink VARCHAR(50) NOT NULL,<br>sugar VARCHAR(10) NOT NULL,<br>qty INTEGER NOT NULL,<br>done BOOLEAN NOT NULL,<br><span style="color:#fbf7f0">PRIMARY KEY (id)</span><br>)</p>
+      </div>
+    </div>
+    <div style="width:596px; display:flex; flex-direction:column; background:#1e1e1e; border-radius:16px; box-shadow:0 24px 48px #2a211c47; overflow:hidden">
+      <div style="display:flex; flex-direction:row; gap:12px; align-items:center; padding:18px 24px; background:#3c3c3c">
+        <img src="img/vscode.png" alt="Visual Studio Code" style="width:32px; height:32px; object-fit:contain">
+        <p style="flex:1; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; text-align:center; color:#a89a8a">MySQL</p>
+      </div>
+      <div style="display:flex; flex-direction:column; padding:24px 28px 28px">
+        <p style="font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; line-height:1.5; white-space:nowrap; color:#ede4d6">CREATE TABLE orders (<br><span style="color:#e8c56b">id INTEGER NOT NULL AUTO_INCREMENT,</span><br>drink VARCHAR(50) NOT NULL,<br>sugar VARCHAR(10) NOT NULL,<br>qty INTEGER NOT NULL,<br><span style="color:#e8c56b">done BOOL NOT NULL,</span><br>PRIMARY KEY (id)<br>)</p>
+      </div>
+    </div>
+    <div style="width:520px; display:flex; flex-direction:column; background:#1e1e1e; border-radius:16px; box-shadow:0 24px 48px #2a211c47; overflow:hidden">
+      <div style="display:flex; flex-direction:row; gap:12px; align-items:center; padding:18px 24px; background:#3c3c3c">
+        <img src="img/vscode.png" alt="Visual Studio Code" style="width:32px; height:32px; object-fit:contain">
+        <p style="flex:1; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; text-align:center; color:#a89a8a">PostgreSQL</p>
+      </div>
+      <div style="display:flex; flex-direction:column; padding:24px 28px 28px">
+        <p style="font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; line-height:1.5; white-space:nowrap; color:#ede4d6">CREATE TABLE orders (<br><span style="color:#e8c56b">id SERIAL NOT NULL,</span><br>drink VARCHAR(50) NOT NULL,<br>sugar VARCHAR(10) NOT NULL,<br>qty INTEGER NOT NULL,<br>done BOOLEAN NOT NULL,<br>PRIMARY KEY (id)<br>)</p>
+      </div>
+    </div>
+  </div>
+  <div style="display:flex; flex-direction:column; gap:16px">
+    <p style="padding:24px 40px; font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; line-height:1.6; color:#2a211c; background:#fbf7f0; border:2px dashed #c9b69c; border-radius:16px">黃色是不一樣的地方。光是「自動編號的 id」就有三種寫法；<br>日期函式、字串相接、管理指令也各不相同。這就是要<span style="color:#a8431f"><b>額外學的語法</b></span>。</p>
+    <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; line-height:1.5; color:#6b5b4e">這三段 SQL 都不是手寫的，而是下一頁的 SQLAlchemy 依照資料庫種類自動產生的。</p>
+  </div>
+</section>
+<section class="slide" data-ch="3" id="sqlalchemy" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;justify-content:space-between;gap:32px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">03 · 認識資料庫</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">SQLAlchemy：寫一份 Python，三種資料庫都通</h2>
+</div>
+<div style="display:flex;gap:24px;align-items:center">
+<div style="width:640px;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">我們寫的 Python</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 28px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap">row = OrderRow(<br>&#160;&#160;&#160;&#160;drink=<span style="color:#CE9178">"四季春"</span>, sugar=<span style="color:#CE9178">"半糖"</span>, qty=1<br>)<br>db.add(row)<br>db.commit()</p>
+</div>
+</div>
+<p style="font-size:40px;color:#B94E26">→</p>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;background:#B94E26;border-radius:16px;padding:36px 24px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2;color:#FBF7F0;text-align:center">SQLAlchemy</h3>
+<p style="font-size:24px;line-height:1.5;color:#FBF7F0;text-align:center">翻譯官：把 Python<br>翻成對方聽得懂的 SQL</p>
+</div>
+<p style="font-size:40px;color:#B94E26">→</p>
+<div style="width:400px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:16px;background:#FBF7F0;border:2px solid #B94E26;border-radius:12px;padding:14px 20px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:40px;height:40px" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+<p style="flex:1;font-size:30px;font-weight:700">SQLite</p>
+<p style="font-size:24px;color:#A8431F">這堂課</p>
+</div>
+<div style="display:flex;align-items:center;gap:16px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:12px;padding:14px 20px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#5C4F45" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:40px;height:40px" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+<p style="flex:1;font-size:30px;font-weight:700">MySQL</p>
+</div>
+<div style="display:flex;align-items:center;gap:16px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:12px;padding:14px 20px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#5C4F45" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:40px;height:40px" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+<p style="flex:1;font-size:30px;font-weight:700">PostgreSQL</p>
+</div>
+</div>
+</div>
+<div style="display:flex;gap:48px;align-items:center">
+<div style="width:1040px;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">連線字串：決定連到哪一種資料庫</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 28px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.6;color:#D4D4D4;white-space:nowrap">engine = create_engine(<span style="color:#CE9178">"sqlite:///orders.db"</span>)<br><span style="color:#458A52"># 換 MySQL："mysql+pymysql://帳號:密碼@主機/資料庫"</span><br><span style="color:#458A52"># 換 PostgreSQL："postgresql+psycopg://帳號:密碼@主機/資料庫"</span></p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:12px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">換資料庫，只改這一行</p>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">其他程式都不用動。另外要安裝對應的連線套件，例如 pymysql 或 psycopg。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="4" id="structure" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:96px 128px 80px;display:flex;flex-direction:column;gap:36px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">04 · 專案長相</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">專案長大，檔案就要分家</h2>
+</div>
+<div style="display:flex;gap:32px;align-items:start">
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">小：一個檔案</h3>
+<p style="font-size:24px;line-height:1.4;color:#5C4F45;padding:0px 0px 8px">練習、原型、幾支 API</p>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 28px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.4;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> tree<br><span style="color:#E8C56B">drink-shop/</span><br>├── main.py<br>├── orders.db<br>└── requirements.txt</p>
+</div>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">中：依工作分檔</h3>
+<p style="font-size:24px;line-height:1.4;color:#5C4F45;padding:0px 0px 8px">十幾支 API、兩三個人一起寫</p>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 28px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.4;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> tree<br><span style="color:#E8C56B">drink-shop/</span><br>├── <span style="color:#E8C56B">app/</span><br>│&#160;&#160;&#160;├── main.py<br>│&#160;&#160;&#160;├── database.py<br>│&#160;&#160;&#160;├── models.py<br>│&#160;&#160;&#160;├── schemas.py<br>│&#160;&#160;&#160;└── <span style="color:#E8C56B">routers/</span><br>│&#160;&#160;&#160;&#160;&#160;&#160;&#160;├── orders.py<br>│&#160;&#160;&#160;&#160;&#160;&#160;&#160;└── menu.py<br>├── <span style="color:#E8C56B">tests/</span><br>└── requirements.txt</p>
+</div>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">大：依領域分資料夾</h3>
+<p style="font-size:24px;line-height:1.4;color:#5C4F45;padding:0px 0px 8px">功能很多、多個團隊協作</p>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 28px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.4;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> tree<br><span style="color:#E8C56B">drink-shop/</span><br>├── <span style="color:#E8C56B">app/</span><br>│&#160;&#160;&#160;├── main.py<br>│&#160;&#160;&#160;├── <span style="color:#E8C56B">core/</span><br>│&#160;&#160;&#160;├── <span style="color:#E8C56B">orders/</span><br>│&#160;&#160;&#160;│&#160;&#160;&#160;├── router.py<br>│&#160;&#160;&#160;│&#160;&#160;&#160;├── schemas.py<br>│&#160;&#160;&#160;│&#160;&#160;&#160;├── models.py<br>│&#160;&#160;&#160;│&#160;&#160;&#160;└── service.py<br>│&#160;&#160;&#160;├── <span style="color:#E8C56B">menu/</span><br>│&#160;&#160;&#160;└── <span style="color:#E8C56B">members/</span><br>├── <span style="color:#E8C56B">tests/</span><br>└── <span style="color:#E8C56B">alembic/</span></p>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="4" id="files-role" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 104px;display:flex;flex-direction:column;justify-content:space-between;gap:36px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">04 · 專案長相</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">每個檔案，都有一份固定的工作</h2>
+</div>
+<table style="font-size:30px;color:#2A211C;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px">
+<tr style="background:#EADFCE">
+<th style="width:20%;text-align:left;padding:16px 28px">檔案</th>
+<th style="width:46%;text-align:left;padding:16px 28px">它的工作</th>
+<th style="width:34%;text-align:left;padding:16px 28px">飲料店裡的角色</th>
+</tr>
+<tr>
+<td style="padding:16px 28px;color:#A8431F">main.py</td>
+<td style="padding:16px 28px">啟動服務，把所有路由接起來</td>
+<td style="padding:16px 28px">店門口與總開關</td>
+</tr>
+<tr>
+<td style="padding:16px 28px;color:#A8431F">routers/</td>
+<td style="padding:16px 28px">規定每個網址要做什麼事</td>
+<td style="padding:16px 28px">各櫃台的店員</td>
+</tr>
+<tr>
+<td style="padding:16px 28px;color:#A8431F">schemas.py</td>
+<td style="padding:16px 28px">規定收進來、送出去的資料格式</td>
+<td style="padding:16px 28px">點單上有哪些欄位</td>
+</tr>
+<tr>
+<td style="padding:16px 28px;color:#A8431F">models.py</td>
+<td style="padding:16px 28px">規定資料表有哪些欄位</td>
+<td style="padding:16px 28px">訂單簿的表格線</td>
+</tr>
+<tr>
+<td style="padding:16px 28px;color:#A8431F">database.py</td>
+<td style="padding:16px 28px">負責連線到資料庫</td>
+<td style="padding:16px 28px">放訂單簿的抽屜鑰匙</td>
+</tr>
+<tr>
+<td style="padding:16px 28px;color:#A8431F">service.py</td>
+<td style="padding:16px 28px">放真正的營業規則，大專案才拆出來</td>
+<td style="padding:16px 28px">店長訂的作業流程</td>
+</tr>
+</table>
+<p style="font-size:30px;line-height:1.5;color:#2A211C;background:#FBF7F0;border:2px dashed #DCCDB8;border-radius:16px;padding:24px 40px">什麼時候該拆？檔案長到要一直上下捲，或兩個人常常同時改同一個檔案的時候。</p>
+</section>
+<section class="slide" data-ch="5" id="project-goal" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 112px;display:flex;flex-direction:column;gap:48px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">實作目標：飲料店點單 API</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:560px;display:flex;flex-direction:column;gap:24px">
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:28px 32px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">一個檔案</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">main.py，不到 100 行</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:28px 32px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">真的資料庫</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">SQLite，透過 SQLAlchemy 讀寫</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:28px 32px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">CRUD 全包</h3>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">新增、讀取、修改、刪除都做到</p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:24px">
+<table style="font-size:30px;color:#2A211C;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px">
+<tr style="background:#DCCDB8">
+<th style="width:17%;text-align:left;padding:18px 24px">動作</th>
+<th style="width:47%;text-align:left;padding:18px 24px">網址</th>
+<th style="width:36%;text-align:left;padding:18px 24px">功能</th>
+</tr>
+<tr>
+<td style="padding:18px 24px;color:#A8431F">POST</td>
+<td style="padding:18px 24px">/orders</td>
+<td style="padding:18px 24px">新增一張訂單</td>
+</tr>
+<tr>
+<td style="padding:18px 24px;color:#A8431F">GET</td>
+<td style="padding:18px 24px">/orders</td>
+<td style="padding:18px 24px">列出所有訂單</td>
+</tr>
+<tr>
+<td style="padding:18px 24px;color:#A8431F">GET</td>
+<td style="padding:18px 24px">/orders/{order_id}</td>
+<td style="padding:18px 24px">查一張訂單</td>
+</tr>
+<tr>
+<td style="padding:18px 24px;color:#A8431F">PATCH</td>
+<td style="padding:18px 24px">/orders/{order_id}/done</td>
+<td style="padding:18px 24px">標記為已完成</td>
+</tr>
+<tr>
+<td style="padding:18px 24px;color:#A8431F">DELETE</td>
+<td style="padding:18px 24px">/orders/{order_id}</td>
+<td style="padding:18px 24px">刪除訂單</td>
+</tr>
+</table>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">一張訂單有五個欄位：id 編號、drink 飲料、sugar 甜度、qty 杯數、done 是否完成。<br>{order_id} 的意思是「這裡放訂單編號」，例如 /orders/1。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="5" id="ask-claude" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 112px;display:flex;flex-direction:column;gap:48px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">請 Claude 動手：說清楚三件事</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:960px;display:flex;flex-direction:column;gap:24px">
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/claude.png" alt="Claude" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">drink-shop — claude</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:24px;padding:28px 32px 40px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#9CCB8B">(.venv)</span> <span style="color:#F0936B">$</span> claude</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.7;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">&gt;</span> <span style="color:#E8C56B">我是程式初學者，想做一個飲料店點單 API。</span><br>&#160;&#160;<span style="color:#9CCB8B">請用 FastAPI 和 SQLAlchemy，資料庫用 SQLite，</span><br>&#160;&#160;<span style="color:#9CCB8B">全部寫在 main.py。</span><br>&#160;&#160;功能：新增、列出、查詢單筆、標記完成、刪除訂單。<br>&#160;&#160;<span style="color:#F0936B">寫完後一段一段解釋給我聽，再教我怎麼測試。</span></p>
+</div>
+</div>
+<p style="font-size:24px;line-height:1.6;color:#6B5B4E">Claude 每次寫出的程式不會一模一樣，功能相同就可以。<br>後面讀程式的頁面用同一份範例講解，方便全班對照。</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:36px">
+<div style="display:flex;gap:24px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">1</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">講目的</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">你是誰、要做什麼。它才能替你做合理的決定。</p>
+</div>
+</div>
+<div style="display:flex;gap:24px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">2</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">講限制</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">用哪些工具、檔案放哪裡。避免它選了你還沒學過的東西。</p>
+</div>
+</div>
+<div style="display:flex;gap:24px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">3</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">要它教你</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">請它解釋、示範怎麼測試。你的目標是看懂，不只是拿到程式。</p>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="5" id="collab-habits" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 104px;display:flex;flex-direction:column;justify-content:space-between;gap:40px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">和 Claude 合作的四個習慣</h2>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:24px">
+<div style="display:flex;gap:28px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 36px 40px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:64px;height:64px" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">先讀再同意</h3>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">Claude 要改檔案、執行指令之前會先問你。看懂它打算做什麼，再按同意。</p>
+</div>
+</div>
+<div style="display:flex;gap:28px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 36px 40px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:64px;height:64px" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">一次只要求一件事</h3>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">小步前進，每一步都測過再往下。出錯的時候，才知道是哪一步造成的。</p>
+</div>
+</div>
+<div style="display:flex;gap:28px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 36px 40px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:64px;height:64px" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">不懂就問為什麼</h3>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">「這一行在做什麼？」「為什麼不用別的寫法？」問到你能用自己的話講出來。</p>
+</div>
+</div>
+<div style="display:flex;gap:28px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 36px 40px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:64px;height:64px" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:10px">
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">改壞了可以倒帶</h3>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">輸入 /rewind，或在輸入框空白時連按兩次 Esc，就能把檔案還原到先前的狀態。</p>
+</div>
+</div>
+</div>
+<p style="font-size:30px;line-height:1.5;color:#2A211C;text-align:center;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:24px 40px">Claude 是寫得很快的同事，不是不會錯的老師。<span style="color:#A8431F"><b>決定與檢查，是你的工作。</b></span></p>
+</section>
+<section class="slide" data-ch="5" id="code-model" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 88px;display:flex;flex-direction:column;gap:40px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">讀程式 ①：兩個 class，管資料表與點單格式</h2>
+</div>
+<div style="display:flex;gap:40px;align-items:start">
+<div style="width:860px;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">main.py：資料表</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:20px;padding:24px 32px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap">engine = create_engine(<span style="color:#CE9178">"sqlite:///orders.db"</span>)</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#569CD6">class</span> OrderRow(Base):<br>&#160;&#160;&#160;&#160;__tablename__ = <span style="color:#CE9178">"orders"</span><br>&#160;&#160;&#160;&#160;id: Mapped[int] = mapped_column(primary_key=True)<br>&#160;&#160;&#160;&#160;drink: Mapped[str] = mapped_column(String(50))<br>&#160;&#160;&#160;&#160;sugar: Mapped[str] = mapped_column(String(10))<br>&#160;&#160;&#160;&#160;qty: Mapped[int]<br>&#160;&#160;&#160;&#160;done: Mapped[bool] = mapped_column(default=False)</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap">Base.metadata.create_all(engine)</p>
+</div>
+</div>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">class 裡的每一行，就是資料表的一欄：int 是整數，str 是文字，bool 是「是或否」。<br><b>create_all</b>：資料表還不存在的話，就照這個 class 建立它。</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">main.py：點單格式</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 32px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#569CD6">class</span> OrderIn(BaseModel):<br>&#160;&#160;&#160;&#160;drink: str<br>&#160;&#160;&#160;&#160;sugar: str = <span style="color:#CE9178">"半糖"</span><br>&#160;&#160;&#160;&#160;qty: int = 1</p>
+</div>
+</div>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">客人能填的只有這三欄。等號後面是預設值：沒填甜度就當半糖，沒填杯數就當 1 杯。</p>
+<p style="font-size:30px;line-height:1.5;color:#2A211C;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:24px 32px"><b>OrderRow</b>：訂單簿的<span style="color:#A8431F"><b>表格線</b></span>。<br><b>OrderIn</b>：客人填的<span style="color:#A8431F"><b>點單</b></span>。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="5" id="code-routes" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;gap:44px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">讀程式 ②：兩支 API，看懂整個套路</h2>
+</div>
+<div style="display:flex;gap:40px;align-items:start">
+<div style="width:1180px;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">main.py</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:28px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#DCDCAA">@app.post</span>(<span style="color:#CE9178">"/orders"</span>, response_model=Order, status_code=201)<br><span style="color:#569CD6">def</span> create_order(order: OrderIn):<br>&#160;&#160;&#160;&#160;<span style="color:#569CD6">with</span> Session(engine) <span style="color:#569CD6">as</span> db:<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;row = OrderRow(drink=order.drink, sugar=order.sugar, qty=order.qty)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;db.add(row)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;db.commit()<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;db.refresh(row)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6">return</span> row</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#DCDCAA">@app.get</span>(<span style="color:#CE9178">"/orders"</span>, response_model=list[Order])<br><span style="color:#569CD6">def</span> list_orders():<br>&#160;&#160;&#160;&#160;<span style="color:#569CD6">with</span> Session(engine) <span style="color:#569CD6">as</span> db:<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6">return</span> db.scalars(select(OrderRow)).all()</p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;color:#8A5A00">@app.post("/orders")</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">有人 POST /orders，就執行緊接在下面的函式。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;color:#2A211C">order: OrderIn</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">FastAPI 先照點單格式檢查，不合格直接回 422。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;color:#2A211C">Session(engine)</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">打開訂單簿。with 區塊結束時會自動闔上。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;color:#2A211C">add → commit</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">add 是寫上一列，commit 才是真的存檔。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;color:#2A211C">select(OrderRow)</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">讀出全部訂單。全程沒有手寫任何 SQL。</p>
+</div>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="5" id="run-test" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 104px;display:flex;flex-direction:column;gap:44px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">跑起來，當自己的第一個客人</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:1100px;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">視窗 2：扮演客人</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -X POST http://127.0.0.1:8000/orders \<br>&#160;&#160;&#160;&#160;-H "Content-Type: application/json" \<br>&#160;&#160;&#160;&#160;-d '{"drink": "四季春"}'</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#9CCB8B;white-space:nowrap;padding:0px 0px 20px">{"drink":"四季春","sugar":"半糖","qty":1,"id":2,"done":false}</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl http://127.0.0.1:8000/orders</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#9CCB8B;white-space:nowrap;padding:0px 0px 20px">[{"drink":"珍珠奶茶","sugar":"微糖","qty":2,"id":1,"done":false},<br>&#160;{"drink":"四季春","sugar":"半糖","qty":1,"id":2,"done":false}]</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -X PATCH http://127.0.0.1:8000/orders/1/done</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#9CCB8B;white-space:nowrap">{"drink":"珍珠奶茶","sugar":"微糖","qty":2,"id":1,"done":true}</p>
+</div>
+</div>
+<p style="font-size:24px;line-height:1.5;color:#6B5B4E">把伺服器關掉再重開，訂單還在：資料存在 orders.db 這個檔案裡。</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:32px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">預設值生效</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">只給了飲料名稱，甜度與杯數自動補上半糖、1 杯。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">編號自動產生</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">id 由資料庫自己往上加，不用我們管。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">資料真的被改了</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">PATCH 之後，1 號訂單的 done 從 false 變成 true。</p>
+</div>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:20px 24px">不想打 curl？打開 /docs，按 Try it out 也能做一樣的事。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="5" id="trace" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 112px;display:flex;flex-direction:column;justify-content:space-between;gap:48px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">回頭看：一張訂單走過的路</h2>
+</div>
+<div style="display:flex;gap:24px;align-items:stretch">
+<div style="flex:1;display:flex;flex-direction:column;gap:16px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:40px 36px 44px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;letter-spacing:2px;color:#A8431F">CLIENT</p>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">客人</h3>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.6;color:#2A211C;white-space:nowrap;background:#EADFCE;border-radius:8px;padding:16px 20px">curl -X POST /orders<br>{"drink": "四季春"}</p>
+</div>
+<div style="width:196px;display:flex;flex-direction:column;justify-content:center;gap:8px">
+<p style="font-size:24px;color:#5C4F45;text-align:center">JSON 請求</p>
+<p style="font-size:40px;line-height:1;color:#B94E26;text-align:center">→</p>
+<p style="font-size:40px;line-height:1;color:#B94E26;text-align:center">←</p>
+<p style="font-size:24px;color:#5C4F45;text-align:center">201 與 JSON</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:16px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:40px 36px 44px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;letter-spacing:2px;color:#A8431F">WEB SERVER</p>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">店員</h3>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.6;color:#2A211C;white-space:nowrap;background:#EADFCE;border-radius:8px;padding:16px 20px">create_order()<br>db.add(row)</p>
+</div>
+<div style="width:196px;display:flex;flex-direction:column;justify-content:center;gap:8px">
+<p style="font-size:24px;color:#5C4F45;text-align:center">翻成 SQL</p>
+<p style="font-size:40px;line-height:1;color:#B94E26;text-align:center">→</p>
+<p style="font-size:40px;line-height:1;color:#B94E26;text-align:center">←</p>
+<p style="font-size:24px;color:#5C4F45;text-align:center">新的一列</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:16px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:40px 36px 44px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;letter-spacing:2px;color:#A8431F">DATABASE</p>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">訂單簿</h3>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.6;color:#2A211C;white-space:nowrap;background:#EADFCE;border-radius:8px;padding:16px 20px">INSERT INTO orders<br>orders.db</p>
+</div>
+</div>
+<p style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.4">第一章那張圖的每一格，現在都對得上一段你看得懂的程式。</p>
+</section>
+<section class="slide" data-ch="5" id="errors" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;gap:44px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">出錯了？錯誤訊息就是線索</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:1040px;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">視窗 2：扮演客人</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -i -X POST http://127.0.0.1:8000/orders \<br>&#160;&#160;&#160;&#160;-H "Content-Type: application/json" \<br>&#160;&#160;&#160;&#160;-d '{"drink": "紅茶", "qty": "很多"}'</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#E8C56B;white-space:nowrap">HTTP/1.1 422 Unprocessable Content</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#F0936B;white-space:nowrap;padding:0px 0px 24px">{"detail":[{"type":"int_parsing","loc":["body","qty"],<br>&#160;"msg":"Input should be a valid integer, …","input":"很多"}]}</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -i http://127.0.0.1:8000/orders/99</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#E8C56B;white-space:nowrap">HTTP/1.1 404 Not Found</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#F0936B;white-space:nowrap">{"detail":"找不到這張訂單"}</p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:32px">
+<div style="display:flex;gap:20px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">1</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">先看狀態碼</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">4 開頭：送出去的資料有問題。<br>5 開頭：程式本身有問題。</p>
+</div>
+</div>
+<div style="display:flex;gap:20px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">2</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">再看 loc 與 msg</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">loc 指出是哪個欄位，msg 說明原因：qty 應該要是整數。</p>
+</div>
+</div>
+<div style="display:flex;gap:20px;align-items:start">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">3</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">看不懂就貼給 Claude</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">整段貼上，問它「這是什麼意思、該怎麼修」。</p>
+</div>
+</div>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="5" id="web-page" style="display:flex; flex-direction:column; gap:44px; padding:104px 128px 88px; background:#ebe0cf">
+  <div style="display:flex; flex-direction:column; gap:16px">
+    <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; font-weight:700; letter-spacing:4px; color:#a8431f">05 · 動手實作</p>
+    <h2 style="font-family:'Noto Serif TC', Georgia, serif; font-size:64px; font-weight:900; line-height:1.15; color:#2a211c">讓它有畫面：請 Claude 做點單網頁</h2>
+  </div>
+  <div style="display:flex; flex-direction:row; gap:48px; align-items:start">
+    <div style="width:760px; display:flex; flex-direction:column; gap:28px">
+      <div style="display:flex; flex-direction:column; background:#1e1e1e; border-radius:16px; box-shadow:0 24px 48px #2a211c47; overflow:hidden">
+        <div style="display:flex; flex-direction:row; gap:12px; align-items:center; padding:18px 24px; background:#3c3c3c">
+          <img src="img/claude.png" alt="Claude" style="width:32px; height:32px; object-fit:contain">
+          <p style="flex:1; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; text-align:center; color:#a89a8a">drink-shop — claude</p>
+        </div>
+        <div style="display:flex; flex-direction:column; padding:28px 32px 36px">
+          <p style="font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; line-height:1.7; white-space:nowrap; color:#ede4d6"><span style="color:#f0936b">&gt;</span> 請做一個 index.html 點單網頁：<br>&nbsp;&nbsp;上面是表單：飲料、甜度、杯數，<br>&nbsp;&nbsp;下面列出目前的訂單與狀態。<br>&nbsp;&nbsp;用 fetch 呼叫我們的 API，<br>&nbsp;&nbsp;並讓 FastAPI 在首頁提供這個網頁。</p>
+        </div>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:14px">
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; line-height:1.4; color:#2a211c"><b>表單</b>：按下送出，呼叫 POST /orders</p>
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; line-height:1.4; color:#2a211c"><b>清單</b>：打開網頁，呼叫 GET /orders</p>
+        <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:30px; line-height:1.4; color:#a8431f"><b>這個網頁，就是第一章說的 Client。</b></p>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:14px; flex:1">
+      <div style="display:flex; flex-direction:column; background:#fbf7f0; border:1px solid #dccdb8; border-radius:16px; box-shadow:0 16px 40px #2a211c24; overflow:hidden">
+        <div style="display:flex; flex-direction:row; gap:12px; align-items:center; padding:14px 24px; background:#5c4f45">
+          <div style="width:18px; height:18px; display:flex; flex-direction:column; background:#ff5f57; border-radius:256px">
+          </div>
+          <div style="width:18px; height:18px; display:flex; flex-direction:column; background:#febc2e; border-radius:256px">
+          </div>
+          <div style="width:18px; height:18px; display:flex; flex-direction:column; background:#28c840; border-radius:256px">
+          </div>
+          <p style="flex:1; padding:6px 24px; font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; color:#5c4f45; background:#fbf7f0; border-radius:24px">127.0.0.1:8000</p>
+        </div>
+        <img src="img/order-page.png" alt="點單網頁的實際畫面：上方是飲料、甜度、杯數的表單與送出按鈕，下方列出兩張訂單與各自的狀態" style="width:854px; height:534px; object-fit:contain">
+      </div>
+      <p style="font-family:'Noto Sans TC', Arial, sans-serif; font-size:24px; color:#6b5b4e">實際畫面。打開 http://127.0.0.1:8000/ 就能點單。</p>
+    </div>
+  </div>
+</section>
+<section class="slide" data-ch="5" id="web-fetch" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;gap:44px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">網頁怎麼跟後端說話：fetch</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:880px;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">index.html</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:28px;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#458A52">// 送出一張訂單</span><br><span style="color:#569CD6">await</span> fetch(<span style="color:#CE9178">"/orders"</span>, {<br>&#160;&#160;method: <span style="color:#CE9178">"POST"</span>,<br>&#160;&#160;headers: { <span style="color:#CE9178">"Content-Type"</span>: <span style="color:#CE9178">"application/json"</span> },<br>&#160;&#160;body: JSON.stringify({<br>&#160;&#160;&#160;&#160;drink: data.get(<span style="color:#CE9178">"drink"</span>),<br>&#160;&#160;&#160;&#160;sugar: data.get(<span style="color:#CE9178">"sugar"</span>),<br>&#160;&#160;&#160;&#160;qty: Number(data.get(<span style="color:#CE9178">"qty"</span>)),<br>&#160;&#160;}),<br>});</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#458A52">// 向後端要所有訂單</span><br><span style="color:#569CD6">const</span> response = <span style="color:#569CD6">await</span> fetch(<span style="color:#CE9178">"/orders"</span>);<br><span style="color:#569CD6">const</span> orders = <span style="color:#569CD6">await</span> response.json();</p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:28px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">不同的 Client，同一扇門</p>
+<div style="display:flex;gap:20px;align-items:center">
+<div style="flex:1;display:flex;flex-direction:column;gap:12px">
+<p style="font-size:24px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:12px;padding:14px 20px">curl 指令</p>
+<p style="font-size:24px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:12px;padding:14px 20px">/docs 的 Try it out</p>
+<p style="font-size:24px;background:#FBF7F0;border:2px solid #B94E26;border-radius:12px;padding:14px 20px">點單網頁的 fetch</p>
+<p style="font-size:24px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:12px;padding:14px 20px">手機 App</p>
+</div>
+<p style="font-size:40px;color:#B94E26">→</p>
+<p style="width:240px;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;line-height:1.5;text-align:center;color:#FBF7F0;background:#B94E26;border-radius:16px;padding:36px 16px">POST<br>/orders</p>
+</div>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">左邊這段 fetch 送出的請求，跟之前用 curl 打的一模一樣：同樣的動作、網址、JSON。</p>
+<p style="font-size:30px;line-height:1.5;color:#2A211C;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:24px 32px">後端只要寫一次。<br>誰來敲門，都走同一扇門。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="5" id="who-ordered" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;justify-content:space-between;gap:40px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">05 · 動手實作 · 想一想</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">問題來了：這杯珍奶是誰點的？</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:900px;display:flex;flex-direction:column;gap:20px">
+<table style="font-size:30px;color:#2A211C;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px">
+<tr style="background:#EADFCE">
+<th style="width:12%;text-align:left;padding:18px 24px">id</th>
+<th style="width:28%;text-align:left;padding:18px 24px">drink</th>
+<th style="width:18%;text-align:left;padding:18px 24px">sugar</th>
+<th style="width:14%;text-align:left;padding:18px 24px">qty</th>
+<th style="width:28%;text-align:left;padding:18px 24px;color:#A8431F">誰點的？</th>
+</tr>
+<tr>
+<td style="padding:18px 24px">1</td>
+<td style="padding:18px 24px">珍珠奶茶</td>
+<td style="padding:18px 24px">微糖</td>
+<td style="padding:18px 24px">2</td>
+<td style="padding:18px 24px;color:#A8431F">？</td>
+</tr>
+<tr>
+<td style="padding:18px 24px">2</td>
+<td style="padding:18px 24px">四季春</td>
+<td style="padding:18px 24px">半糖</td>
+<td style="padding:18px 24px">1</td>
+<td style="padding:18px 24px;color:#A8431F">？</td>
+</tr>
+<tr>
+<td style="padding:18px 24px">3</td>
+<td style="padding:18px 24px">冬瓜檸檬</td>
+<td style="padding:18px 24px">微糖</td>
+<td style="padding:18px 24px">1</td>
+<td style="padding:18px 24px;color:#A8431F">？</td>
+</tr>
+</table>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">現在的網頁誰都能打開、誰都能點單。<br>訂單資料表裡只有飲料，沒有「人」。</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:28px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">如果全班同時進來點單……</p>
+<div style="display:flex;gap:20px;align-items:center">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+<p style="flex:1;font-size:30px;line-height:1.4">飲料做好了，不知道該叫誰來拿</p>
+</div>
+<div style="display:flex;gap:20px;align-items:center">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+<p style="flex:1;font-size:30px;line-height:1.4">有人亂點、亂刪，查不到是誰做的</p>
+</div>
+<div style="display:flex;gap:20px;align-items:center">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:48px;height:48px" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+<p style="flex:1;font-size:30px;line-height:1.4">客人想看「我的訂單」，做不到</p>
+</div>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;color:#A8431F">所以下一章要做三件事</p>
+<div style="display:flex;gap:24px">
+<div style="flex:1;display:flex;gap:20px;align-items:center;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:22px 28px">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">1</p>
+<p style="flex:1;font-size:30px;font-weight:700;line-height:1.4">建立登入系統，知道你是誰</p>
+</div>
+<div style="flex:1;display:flex;gap:20px;align-items:center;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:22px 28px">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">2</p>
+<p style="flex:1;font-size:30px;font-weight:700;line-height:1.4">把使用者和訂單關聯起來</p>
+</div>
+<div style="flex:1;display:flex;gap:20px;align-items:center;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:22px 28px">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">3</p>
+<p style="flex:1;font-size:30px;font-weight:700;line-height:1.4">記錄每個人做過的操作</p>
+</div>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="6" id="auth-concept" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;gap:44px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">06 · 登入與安全</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">登入與權限：先認人，再看能做什麼</h2>
+</div>
+<div style="display:flex;gap:48px;align-items:start">
+<div style="width:600px;display:flex;flex-direction:column;gap:24px">
+<div style="display:flex;gap:24px;align-items:center;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:28px 32px">
+<svg width="200" height="160" viewBox="0 0 200 160" aria-label="掛在脖子上的證件"><path d="M80 4 L100 34 L120 4" fill="none" stroke="#B94E26" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><rect x="30" y="30" width="140" height="120" rx="12" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><rect x="88" y="40" width="24" height="8" rx="4" fill="#2A211C"/><circle cx="68" cy="86" r="15" fill="#F6E3D5" stroke="#2A211C" stroke-width="5"/><path d="M46 130 Q68 98 90 130 Z" fill="#F6E3D5" stroke="#2A211C" stroke-width="5" stroke-linejoin="round"/><path d="M108 76 H152 M108 96 H140" stroke="#DCCDB8" stroke-width="5" stroke-linecap="round"/><circle cx="140" cy="124" r="14" fill="none" stroke="#B94E26" stroke-width="5"/><path d="M133 124 L138 130 L148 118" fill="none" stroke="#B94E26" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<p style="flex:1;font-size:30px;line-height:1.5">點單或進吧台前，<br>先亮出<span style="color:#A8431F"><b>會員卡或員工證</b></span>。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">認證 Authentication</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">你是誰？用帳號密碼證明。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">授權 Authorization</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">你能做什麼？看你帳號的角色。</p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px">
+<table style="font-size:30px;color:#2A211C;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px">
+<tr style="background:#EADFCE">
+<th style="width:34%;text-align:left;padding:14px 24px">動作</th>
+<th style="width:24%;text-align:left;padding:14px 24px">客人</th>
+<th style="width:21%;text-align:left;padding:14px 24px">店員</th>
+<th style="width:21%;text-align:left;padding:14px 24px">店長</th>
+</tr>
+<tr>
+<td style="padding:14px 24px">點單</td>
+<td style="padding:14px 24px;color:#2F7D4F">可以</td>
+<td style="padding:14px 24px;color:#2F7D4F">可以</td>
+<td style="padding:14px 24px;color:#2F7D4F">可以</td>
+</tr>
+<tr>
+<td style="padding:14px 24px">看訂單</td>
+<td style="padding:14px 24px;color:#8A5A00">只看自己的</td>
+<td style="padding:14px 24px;color:#2F7D4F">全部</td>
+<td style="padding:14px 24px;color:#2F7D4F">全部</td>
+</tr>
+<tr>
+<td style="padding:14px 24px">標記完成</td>
+<td style="padding:14px 24px;color:#A8431F">不行</td>
+<td style="padding:14px 24px;color:#2F7D4F">可以</td>
+<td style="padding:14px 24px;color:#2F7D4F">可以</td>
+</tr>
+<tr>
+<td style="padding:14px 24px">刪除訂單</td>
+<td style="padding:14px 24px;color:#A8431F">不行</td>
+<td style="padding:14px 24px;color:#A8431F">不行</td>
+<td style="padding:14px 24px;color:#2F7D4F">可以</td>
+</tr>
+<tr>
+<td style="padding:14px 24px">看操作紀錄</td>
+<td style="padding:14px 24px;color:#A8431F">不行</td>
+<td style="padding:14px 24px;color:#A8431F">不行</td>
+<td style="padding:14px 24px;color:#2F7D4F">可以</td>
+</tr>
+</table>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">每個人都要先登入，客人可以自己註冊。<br>三種角色：customer 客人、staff 店員、manager 店長。</p>
+<p style="font-size:30px;line-height:1.5;color:#2A211C;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:22px 32px"><b>401</b>：不知道你是誰，請先登入。<br><b>403</b>：知道你是誰，但這件事你不能做。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="6" id="relations" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;justify-content:space-between;gap:40px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">06 · 登入與安全</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">三張資料表，用編號串起來</h2>
+</div>
+<div style="display:flex;gap:20px;align-items:center">
+<div style="flex:1;display:flex;flex-direction:column;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;overflow:hidden">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:30px;font-weight:700;color:#FBF7F0;background:#5C4F45;padding:16px 28px">orders 訂單</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.6;color:#2A211C;padding:20px 28px 24px">id<br>drink<br>sugar<br>qty<br>done<br><span style="color:#A8431F"><b>user_id → users.id</b></span></p>
+</div>
+<div style="width:150px;display:flex;flex-direction:column;align-items:center;gap:8px">
+<p style="font-size:40px;line-height:1;color:#B94E26">→</p>
+<p style="font-size:24px;line-height:1.4;color:#5C4F45;text-align:center">誰點的</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;background:#FBF7F0;border:2px solid #B94E26;border-radius:16px;overflow:hidden">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:30px;font-weight:700;color:#FBF7F0;background:#B94E26;padding:16px 28px">users 使用者</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.6;color:#2A211C;padding:20px 28px 24px"><span style="color:#A8431F"><b>id</b></span><br>username<br>password_hash<br>role</p>
+</div>
+<div style="width:150px;display:flex;flex-direction:column;align-items:center;gap:8px">
+<p style="font-size:40px;line-height:1;color:#B94E26">←</p>
+<p style="font-size:24px;line-height:1.4;color:#5C4F45;text-align:center">誰做的</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;overflow:hidden">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:30px;font-weight:700;color:#FBF7F0;background:#5C4F45;padding:16px 28px">logs 操作紀錄</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.6;color:#2A211C;padding:20px 28px 24px">id<br><span style="color:#A8431F"><b>user_id → users.id</b></span><br>action<br>order_id<br>created_at</p>
+</div>
+</div>
+<div style="display:flex;gap:24px;align-items:stretch">
+<div style="flex:1;display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:24px 32px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">外鍵 Foreign Key</p>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">在一張表裡存另一張表的編號，表示「屬於誰」。<br>一個使用者可以有很多張訂單，這叫<b>一對多</b>。</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:24px 32px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">舉例</p>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">tom 在 users 裡的 id 是 3。<br>他點的每張訂單，user_id 欄都寫著 3。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="6" id="auth-flow" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 88px;display:flex;flex-direction:column;gap:32px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">06 · 登入與安全</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">登入流程：用帳號密碼換一張通行證</h2>
+</div>
+<div style="display:flex;gap:20px;align-items:stretch">
+<div style="flex:1;display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 28px">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">1</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">送出帳號密碼</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#5C4F45;white-space:nowrap">POST /login</p>
+</div>
+</div>
+<p style="align-self:center;font-size:40px;color:#B94E26">→</p>
+<div style="flex:1;display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 28px">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">2</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">後端核對，發通行證</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#5C4F45;white-space:nowrap">access_token: eyJhbGci…</p>
+</div>
+</div>
+<p style="align-self:center;font-size:40px;color:#B94E26">→</p>
+<div style="flex:1;display:flex;gap:20px;align-items:start;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 28px">
+<p style="width:56px;height:56px;border-radius:50%;background:#B94E26;color:#FBF7F0;font-size:24px;font-weight:700;text-align:center;line-height:56px">3</p>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">之後每次請求都帶著</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#5C4F45;white-space:nowrap">Authorization: Bearer …</p>
+</div>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">店員 amy 的一天</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;padding:24px 32px 32px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -X PATCH http://127.0.0.1:8000/orders/1/done<br><span style="color:#F0936B">{"detail":"Not authenticated"}</span><span style="color:#A89A8A">&#160;&#160;&#160;← 401：沒帶通行證</span></p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -X POST http://127.0.0.1:8000/login -d "username=amy&amp;password=你的密碼"<br><span style="color:#9CCB8B">{"access_token":"eyJhbGciOiJIUzI1NiIs…","token_type":"bearer"}</span><br><span style="color:#F0936B">$</span> TOKEN="eyJhbGciOiJIUzI1NiIs…"</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -X PATCH http://127.0.0.1:8000/orders/1/done -H "Authorization: Bearer $TOKEN"<br><span style="color:#9CCB8B">{"drink":"珍珠奶茶","sugar":"微糖","qty":2,"id":1,"done":true,"user_id":3}</span><span style="color:#A89A8A">&#160;&#160;&#160;← 200：店員可以</span></p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl -X DELETE http://127.0.0.1:8000/orders/1 -H "Authorization: Bearer $TOKEN"<br><span style="color:#F0936B">{"detail":"你的角色不能做這件事"}</span><span style="color:#A89A8A">&#160;&#160;&#160;← 403：只有店長能刪除</span></p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="6" id="auth-code" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:96px 128px 80px;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">06 · 登入與安全</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">讀程式 ③：加一個參數，就加上權限</h2>
+</div>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">main.py：在路由上掛一個檢查</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 32px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#458A52"># 只有店長能刪除訂單</span><br><span style="color:#DCDCAA">@app.delete</span>(<span style="color:#CE9178">"/orders/{order_id}"</span>, status_code=204)<br><span style="color:#569CD6">def</span> delete_order(order_id: int, user: UserRow = <span style="color:#569CD6"><b>Depends(require_role(</b></span><span style="color:#CE9178">"manager"</span><span style="color:#569CD6"><b>))</b></span>):</p>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">auth.py：檢查的內容</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 32px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#569CD6">def</span> require_role(*roles: str):<br>&#160;&#160;&#160;&#160;<span style="color:#569CD6">def</span> check(user: UserRow = Depends(current_user)) -&gt; UserRow:<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6">if</span> user.role <span style="color:#569CD6">not in</span> roles:<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6">raise</span> HTTPException(status_code=403, detail=<span style="color:#CE9178">"你的角色不能做這件事"</span>)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6">return</span> user<br>&#160;&#160;&#160;&#160;<span style="color:#569CD6">return</span> check</p>
+</div>
+</div>
+<div style="display:flex;gap:32px">
+<p style="flex:1;font-size:24px;line-height:1.6;color:#5C4F45"><b>Depends(…)</b>：進函式之前，先執行括號裡的檢查。<br>沒通過，函式裡的程式一行都不會跑。</p>
+<p style="flex:1;font-size:24px;line-height:1.6;color:#5C4F45"><b>current_user</b>：先驗通行證是真的、沒過期，<br>再到 users 資料表找出這位使用者，交給 check。</p>
+</div>
+</section>
+<section class="slide" data-ch="6" id="owner-code" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;gap:40px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">06 · 登入與安全</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">讀程式 ④：把訂單記在點單的人名下</h2>
+</div>
+<div style="display:flex;gap:40px;align-items:start">
+<div style="width:1120px;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">main.py</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:28px 32px 36px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#DCDCAA">@app.post</span>(<span style="color:#CE9178">"/orders"</span>, response_model=Order, status_code=201)<br><span style="color:#569CD6">def</span> create_order(order: OrderIn, user: UserRow = <span style="color:#569CD6"><b>Depends(current_user)</b></span>):<br>&#160;&#160;&#160;&#160;<span style="color:#569CD6">with</span> Session(engine) <span style="color:#569CD6">as</span> db:<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;row = OrderRow(<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;drink=order.drink, sugar=order.sugar, qty=order.qty,<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6"><b>user_id=user.id</b></span>,&#160;&#160;<span style="color:#458A52"># 記下是誰點的</span><br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;db.add(row)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;db.flush()&#160;&#160;<span style="color:#458A52"># 先拿到訂單編號，才能寫進紀錄</span><br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6"><b>write_log</b></span>(db, user, <span style="color:#CE9178">"建立訂單"</span>, row.id)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;db.commit()<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;db.refresh(row)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6">return</span> row</p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;color:#2A211C">Depends(current_user)</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">沒登入進不來；登入了，user 就是這位使用者。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;color:#2A211C">user_id=user.id</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">把點單的人的編號寫進這張訂單。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;color:#2A211C">db.flush()</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">先讓資料庫配一個訂單編號，還沒正式存檔。</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;font-weight:700;color:#2A211C">write_log(…)</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">在 logs 記一筆：誰、做了什麼、哪張訂單。</p>
+</div>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="6" id="owner-list" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:96px 128px 80px;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">06 · 登入與安全</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">客人只看到自己的訂單</h2>
+</div>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<img src="img/vscode.png" alt="Visual Studio Code" style="width:32px;height:32px;object-fit:contain">
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#CCCCCC">main.py</p>
+<div style="width:32px"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 32px 28px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#D4D4D4;white-space:nowrap"><span style="color:#DCDCAA">@app.get</span>(<span style="color:#CE9178">"/orders"</span>, response_model=list[Order])<br><span style="color:#569CD6">def</span> list_orders(user: UserRow = Depends(current_user)):<br>&#160;&#160;&#160;&#160;<span style="color:#569CD6">with</span> Session(engine) <span style="color:#569CD6">as</span> db:<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;query = select(OrderRow)<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6">if</span> user.role == <span style="color:#CE9178">"customer"</span>:<br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;query = query.<span style="color:#569CD6"><b>where(OrderRow.user_id == user.id)</b></span><br>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span style="color:#569CD6">return</span> db.scalars(query).all()</p>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">同一個網址，不同的人看到不同的結果</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;padding:24px 32px 32px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl http://127.0.0.1:8000/orders -H "Authorization: Bearer $TOM"<br><span style="color:#9CCB8B">[{"drink":"珍珠奶茶","sugar":"微糖","qty":2,"id":1,"done":false,"user_id":3}]</span><span style="color:#A89A8A">&#160;&#160;&#160;← 客人 tom：只有自己的</span></p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl http://127.0.0.1:8000/orders -H "Authorization: Bearer $AMY"<br><span style="color:#9CCB8B">[{"drink":"珍珠奶茶","sugar":"微糖","qty":2,"id":1,"done":false,"user_id":3},<br>&#160;{"drink":"四季春","sugar":"半糖","qty":1,"id":2,"done":false,"user_id":4}]</span><span style="color:#A89A8A">&#160;&#160;&#160;← 店員 amy：全部</span></p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="6" id="logs-demo" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;gap:32px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">06 · 登入與安全</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">操作紀錄：誰、什麼時候、做了什麼</h2>
+</div>
+<div style="display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">店長 boss 查看操作紀錄</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;padding:24px 32px 32px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> curl http://127.0.0.1:8000/logs -H "Authorization: Bearer $BOSS"<br><span style="color:#9CCB8B">[{"user_id":3,"action":"建立訂單","order_id":1,"created_at":"2026-10-12T06:28:02.428183"},<br>&#160;{"user_id":4,"action":"建立訂單","order_id":2,"created_at":"2026-10-12T06:28:02.436908"},<br>&#160;{"user_id":1,"action":"標記完成","order_id":1,"created_at":"2026-10-12T06:28:02.458752"},<br>&#160;{"user_id":2,"action":"刪除訂單","order_id":2,"created_at":"2026-10-12T06:28:02.470648"}]</span></p>
+</div>
+</div>
+<div style="display:flex;gap:40px;align-items:start">
+<table style="width:1000px;font-size:30px;color:#2A211C;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px">
+<tr style="background:#EADFCE">
+<th style="width:40%;text-align:left;padding:14px 24px">誰（對照 users）</th>
+<th style="width:30%;text-align:left;padding:14px 24px">做了什麼</th>
+<th style="width:30%;text-align:left;padding:14px 24px">哪張訂單</th>
+</tr>
+<tr>
+<td style="padding:14px 24px">3 號 tom（客人）</td>
+<td style="padding:14px 24px">建立訂單</td>
+<td style="padding:14px 24px">1 號</td>
+</tr>
+<tr>
+<td style="padding:14px 24px">4 號 may（客人）</td>
+<td style="padding:14px 24px">建立訂單</td>
+<td style="padding:14px 24px">2 號</td>
+</tr>
+<tr>
+<td style="padding:14px 24px">1 號 amy（店員）</td>
+<td style="padding:14px 24px">標記完成</td>
+<td style="padding:14px 24px">1 號</td>
+</tr>
+<tr>
+<td style="padding:14px 24px">2 號 boss（店長）</td>
+<td style="padding:14px 24px">刪除訂單</td>
+<td style="padding:14px 24px">2 號</td>
+</tr>
+</table>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px">
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">user_id 拿去 users 資料表一對，就知道是誰。</p>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">2 號訂單已經被刪了，但「誰刪的」還查得到。</p>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">created_at 是世界標準時間，台灣時間要加 8 小時。</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="6" id="secrets" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 88px;display:flex;flex-direction:column;gap:36px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">06 · 登入與安全</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">密碼與金鑰：三條規矩</h2>
+</div>
+<div style="display:flex;gap:24px;align-items:stretch">
+<div style="flex:1;display:flex;gap:20px;align-items:center;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 28px">
+<svg width="160" height="160" viewBox="0 0 160 160" aria-label="鎖頭"><path d="M52 74 V50 A28 28 0 0 1 108 50 V74" fill="none" stroke="#2A211C" stroke-width="5"/><rect x="34" y="72" width="92" height="74" rx="10" fill="#B94E26" stroke="#2A211C" stroke-width="5"/><circle cx="80" cy="102" r="9" fill="#FBF7F0"/><path d="M80 106 V124" stroke="#FBF7F0" stroke-width="7" stroke-linecap="round"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">密碼只存雜湊</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">資料庫裡是一串無法還原的亂碼，外流了也看不到密碼。</p>
+</div>
+</div>
+<div style="flex:1;display:flex;gap:20px;align-items:center;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 28px">
+<svg width="160" height="160" viewBox="0 0 160 160" aria-label="鑰匙"><circle cx="50" cy="80" r="26" fill="#FBF7F0" stroke="#2A211C" stroke-width="5"/><circle cx="50" cy="80" r="8" fill="#B94E26"/><path d="M76 80 H142 M118 80 V102 M136 80 V96" fill="none" stroke="#2A211C" stroke-width="5" stroke-linecap="round"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">金鑰放在 .env</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">不寫進程式。程式執行時，才從 .env 把它讀進來。</p>
+</div>
+</div>
+<div style="flex:1;display:flex;gap:20px;align-items:center;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 28px">
+<svg width="160" height="160" viewBox="0 0 160 160" aria-label="上鎖的檔案"><path d="M30 14 H90 L116 40 V146 H30 Z" fill="#FBF7F0" stroke="#2A211C" stroke-width="5" stroke-linejoin="round"/><path d="M90 14 V40 H116" fill="none" stroke="#2A211C" stroke-width="5" stroke-linejoin="round"/><path d="M48 62 H98 M48 82 H86" stroke="#DCCDB8" stroke-width="5" stroke-linecap="round"/><path d="M98 104 V94 A14 14 0 0 1 126 94 V104" fill="none" stroke="#2A211C" stroke-width="5"/><rect x="86" y="102" width="52" height="42" rx="7" fill="#B94E26" stroke="#2A211C" stroke-width="5"/><circle cx="112" cy="123" r="5" fill="#FBF7F0"/></svg>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<p style="font-size:30px;font-weight:700;line-height:1.4">.env 不外傳</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">加進 .gitignore。不上傳、不截圖、不貼到聊天室。</p>
+</div>
+</div>
+</div>
+<div style="display:flex;gap:24px;align-items:start">
+<div style="flex:1;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">建立帳號</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;padding:24px 32px 32px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> python create_user.py amy staff<br>設定密碼：<br><span style="color:#9CCB8B">已建立帳號 amy（staff）</span></p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#458A52"># 資料庫 users 資料表裡實際存的內容</span><br>amy&#160;&#160;&#160;staff&#160;&#160;&#160;<span style="color:#E8C56B">$argon2id$v=19$m=65536…</span></p>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;background:#1E1E1E;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(42,33,28,0.28)">
+<div style="display:flex;align-items:center;gap:12px;background:#3C3C3C;padding:18px 24px">
+<div style="width:18px;height:18px;border-radius:50%;background:#FF5F57"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#FEBC2E"></div>
+<div style="width:18px;height:18px;border-radius:50%;background:#28C840"></div>
+<p style="flex:1;text-align:center;font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#A89A8A">兩個小檔案</p>
+<div style="width:78px"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;padding:24px 32px 32px">
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> cat .env<br>SECRET_KEY=<span style="color:#E8C56B">（自己產生的一長串亂碼）</span><br>DATABASE_URL=sqlite:///orders.db</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;line-height:1.5;color:#EDE4D6;white-space:nowrap"><span style="color:#F0936B">$</span> cat .gitignore<br>.env</p>
+</div>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="7" id="practice" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 104px;display:flex;flex-direction:column;justify-content:space-between;gap:40px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">07 · 下一步</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">課後練習：請 Claude 幫你加功能</h2>
+</div>
+<div style="display:flex;gap:24px;align-items:stretch">
+<div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:24px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 32px">
+<div style="display:flex;flex-direction:column;gap:12px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">暖身</p>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">加一個欄位</h3>
+<p style="font-size:30px;line-height:1.5;color:#5C4F45">讓訂單可以選冰塊：正常冰、少冰、去冰。</p>
+</div>
+<p style="font-size:24px;line-height:1.6;color:#2A211C;background:#EADFCE;border-radius:8px;padding:20px 24px">「幫訂單加上 ice 欄位，預設正常冰，並告訴我改了哪些地方。」</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:24px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 32px">
+<div style="display:flex;flex-direction:column;gap:12px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">進階</p>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">加一支 API</h3>
+<p style="font-size:30px;line-height:1.5;color:#5C4F45">新增一支統計 API，回傳總共賣了幾杯。</p>
+</div>
+<p style="font-size:24px;line-height:1.6;color:#2A211C;background:#EADFCE;border-radius:8px;padding:20px 24px">「加一支 GET /orders/summary，回傳所有訂單的總杯數，並解釋 SQL。」</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:24px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 32px">
+<div style="display:flex;flex-direction:column;gap:12px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">挑戰</p>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">加一條規則</h3>
+<p style="font-size:30px;line-height:1.5;color:#5C4F45">一張訂單最多 20 杯，超過要回錯誤並說明原因。</p>
+</div>
+<p style="font-size:24px;line-height:1.6;color:#2A211C;background:#EADFCE;border-radius:8px;padding:20px 24px">「限制 qty 在 1 到 20 之間，超過時回傳清楚的中文錯誤訊息。」</p>
+</div>
+</div>
+<p style="font-size:30px;line-height:1.5;color:#2A211C;text-align:center;background:#FBF7F0;border:2px dashed #DCCDB8;border-radius:16px;padding:24px 40px">每做完一題：請 Claude 解釋它改了什麼，再自己到 /docs 測一次。</p>
+</section>
+<section class="slide" data-ch="7" id="glossary" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 96px;display:flex;flex-direction:column;gap:44px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">07 · 下一步</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">名詞小辭典</h2>
+</div>
+<div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:20px">
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">Client 用戶端</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">發出請求的一方：瀏覽器、App、curl</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">Server 伺服器</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">接收請求、處理後回應的程式</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">API</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">程式與程式之間溝通的窗口與約定</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">端點 Endpoint</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">一組「動作＋網址」，例如 GET /orders</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">請求與回應</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">Client 送出的是請求，Server 回的是回應</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">JSON</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">前端與後端交換資料的共同格式</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">狀態碼</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">回應結果的代號，例如 200、404</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">port 埠號</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">同一台電腦上各個服務的門牌，例如 8000</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">資料表 Table</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">資料庫裡的一張表格，由列與欄組成</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">SQL</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">跟資料庫說話用的語言，各家略有不同</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">ORM</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">用程式物件操作資料表的工具，如 SQLAlchemy</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:24px 24px 26px">
+<p style="font-size:30px;font-weight:700;line-height:1.4;color:#A8431F">Token 通行證</p>
+<p style="font-size:24px;line-height:1.5;color:#5C4F45">登入後拿到、用來證明身分的一串文字</p>
+</div>
+</div>
+</section>
+<section class="slide" data-ch="7" id="next" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:104px 128px 104px;display:flex;flex-direction:column;justify-content:space-between;gap:40px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<p style="font-size:24px;font-weight:700;letter-spacing:4px;color:#A8431F">07 · 下一步</p>
+<h2 style="font-family:'Noto Serif TC', Georgia, serif;font-size:64px;font-weight:900;line-height:1.15">接下來可以往哪裡走</h2>
+</div>
+<div style="display:flex;gap:24px;align-items:stretch">
+<div style="flex:1;display:flex;flex-direction:column;gap:20px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 32px 40px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:56px;height:56px" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">版本控制</h3>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">用 Git 存下每個版本，改壞了隨時回得去。</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 32px 40px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:56px;height:56px" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">自動測試</h3>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">讓程式自己檢查，加新功能不怕弄壞舊的。</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 32px 40px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:56px;height:56px" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">換正式資料庫</h3>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">把連線字串換成 PostgreSQL 或 MySQL，體會 SQLAlchemy 的好處。</p>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px;background:#FBF7F0;border:1px solid #DCCDB8;border-radius:16px;padding:36px 32px 40px">
+<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#B94E26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:56px;height:56px" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+<h3 style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700;line-height:1.2">部署上線</h3>
+<p style="font-size:24px;line-height:1.6;color:#5C4F45">把服務放到雲端，讓別人也連得到。</p>
+</div>
+</div>
+<p style="font-size:30px;line-height:1.5;color:#2A211C;text-align:center;background:#FBF7F0;border:2px dashed #C9B69C;border-radius:16px;padding:24px 40px">每一項都能用同一個方法學：先問 Claude「這是什麼」，再請它在飲料店專案上示範。</p>
+</section>
+<section class="slide" data-ch="7" id="closing" style="background:#EBE0CF;color:#2A211C;font-family:'Noto Sans TC', Arial, sans-serif;padding:128px 128px 112px;display:flex;flex-direction:column;justify-content:space-between;gap:48px">
+<div style="display:flex">
+<p style="font-size:24px;font-weight:700;letter-spacing:2px;color:#A8431F;background:#FBF7F0;border:2px solid #B94E26;border-radius:40px;padding:12px 28px">今天帶走的一句話</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:40px">
+<h1 style="font-family:'Noto Serif TC', Georgia, serif;font-size:96px;font-weight:900;line-height:1.25">先看懂，再動手，<br>最後<span style="color:#B94E26">讀懂它寫了什麼</span>。</h1>
+<hr style="width:320px;border-top:6px solid #B94E26">
+<p style="font-size:30px;line-height:1.6;color:#5C4F45">Client、Web Server、Database：今天這三個角色，你都親手做過一遍了。</p>
+</div>
+<div style="display:flex;justify-content:space-between;align-items:center">
+<p style="font-family:'Noto Serif TC', Georgia, serif;font-size:40px;font-weight:700">Q &amp; A</p>
+<p style="font-family:'JetBrains Mono', 'Courier New', monospace;font-size:24px;color:#5C4F45">http://127.0.0.1:8000/docs</p>
+</div>
+</section>
+    </div>
+    <div id="notes" hidden><b>講者備註</b><span id="notes-text"></span></div>
+  </main>
+  <footer id="bar">
+    <nav id="chapters" aria-label="章節"></nav>
+    <div id="ctl">
+      <button class="btn opt" id="notes-btn" aria-pressed="false" title="講者備註（N）">備註</button>
+      <button class="btn opt" id="fs-btn" title="全螢幕（F）">全螢幕</button>
+      <span id="count"></span>
+      <button class="btn nav" id="nav-prev" aria-label="上一頁" title="上一頁（←）"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+      <button class="btn nav" id="nav-next" aria-label="下一頁" title="下一頁（→）"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const CHAPTERS = [{"num": "", "name": "開場", "start": 0, "size": 2}, {"num": "01", "name": "網路運作", "start": 2, "size": 5}, {"num": "02", "name": "選對工具", "start": 7, "size": 4}, {"num": "03", "name": "認識資料庫", "start": 11, "size": 4}, {"num": "04", "name": "專案長相", "start": 15, "size": 2}, {"num": "05", "name": "動手實作", "start": 17, "size": 11}, {"num": "06", "name": "登入與安全", "start": 28, "size": 8}, {"num": "07", "name": "下一步", "start": 36, "size": 4}];
+  const NOTES = ["開場：這堂課不要求任何程式基礎。目標是讓每個人離開時，都親手跑起一個會存資料的後端服務，並且看得懂 Claude 幫忙寫的每一段程式。", "強調順序：先理解再實作。前四章建立「看得懂」的基礎，第五章開始動手，第六章把服務變得可以給真的使用者用。Claude 會寫程式，但學生要有能力判斷它寫得對不對。", "第一章的開場，先讓學生感受「為什麼需要後端」，再講原理。課前先在 step1 跑起 fastapi dev main.py（這就是第五章學生會親手做出的服務），此時學生不需要看懂程式。A：直接雙擊 step1/no-backend.html，點兩杯，按 F5，訂單全部消失（注意頁面上的載入時間變了）。B：打開 http://127.0.0.1:8000/，點兩杯，按 F5，訂單還在；關掉瀏覽器、甚至重開伺服器也還在。接著在終端機用 curl 點一杯冬瓜檸檬，回到 B 重新整理，新訂單就出現了：網頁只是其中一種 Client，資料在後端。點指令旁的「複製」就能貼到終端機；Windows 請用 Git Bash，PowerShell 與 cmd 對引號的處理不同，這段指令會失敗。最後問學生：「資料到底存在哪裡？」帶出下一頁的飲料店比喻：後端 = 店員 + 訂單簿。", "用飲料店比喻貫穿全課：客人是 Client，店員是 Web Server，訂單簿是 Database。客人永遠不會自己翻訂單簿，一定透過店員，這就是為什麼需要後端。第五章的實作專案也是飲料店，比喻會直接變成程式。", "四個步驟對應上一頁的四個箭頭。先讓學生看到真實的請求與回應長什麼樣，建立期待；細節（JSON、狀態碼）在後兩頁說明。", "「動作」的正式名稱是 HTTP Method。同一個網址 /orders，搭配 GET 是看訂單，搭配 POST 是新增訂單。另外還有 PUT，也是修改，差別是把整筆資料換掉；初學先記這四個就夠。", "-i 是請 curl 把狀態碼與標頭也印出來。這裡的請求與回應都是實際執行第四章專案得到的結果。狀態碼不用背，記住開頭數字的意義就能判斷是誰的問題。", "三個框架沒有誰比較好，只有適不適合。Flask 與 Django 歷史久、資源多，Django 連管理後台都內建；FastAPI 專注在 API，寫法最接近「函式收資料、回資料」，對初學者負擔最小。選 Python 則是因為語法接近英文、AI 與資料領域都通用。", "以 # 開頭的綠色字是註解，不用輸入。虛擬環境（.venv）是這個專案專用的工具箱，裝在裡面的套件不會影響電腦其他地方；Windows 啟用環境的指令是 .venv\\Scripts\\activate。建議課前先請學生完成這一頁，上課時只做確認。", "127.0.0.1 是「這台電腦自己」，8000 是門牌號碼（port）。fastapi dev 是開發模式，存檔後會自動重新載入。視窗 1 的輸出只節錄了關鍵兩行。讓每位學生都看到「歡迎光臨！」再往下走。", "這是 FastAPI 對初學者最友善的功能。建議現場實際打開瀏覽器示範一次 Try it out。圖中列的是第四章專案的五支 API，右邊的英文名稱是 FastAPI 依函式名稱自動產生的。", "先建立「表、列、欄」三個詞的畫面。資料庫跟 Excel 很像，差別在它是為「很多程式同時讀寫、資料量很大、格式必須正確」而設計的。圓柱圖示是業界畫資料庫的慣例，之後在各種架構圖都會看到。", "SQLite 把整個資料庫存成一個檔案，適合學習、原型與小型工具。MySQL 與 PostgreSQL 是獨立執行的伺服器程式，能同時服務很多使用者，正式上線的服務多半用它們；但光是安裝、開帳號、設定連線就是一門課。先用 SQLite 把觀念學會，之後再換並不難，下兩頁會說明為什麼。", "SQL 有共同標準，但每種資料庫都有自己的「方言」。這裡的三段建表語法，是用我們專案裡同一個 OrderRow class，請 SQLAlchemy 分別針對三種資料庫產生的實際結果。SQLite 只要宣告整數主鍵就會自動編號，MySQL 要寫 AUTO_INCREMENT，PostgreSQL 用 SERIAL。不需要學生背，只要有「語法會不同」的印象。", "SQLAlchemy 是 Python 最普遍的資料庫工具。我們用 Python 的 class 與方法描述「要做什麼」，它負責翻成各家資料庫的 SQL，上一頁的三段建表語法就是它產生的。所以這堂課雖然用 SQLite，學到的寫法搬到 MySQL、PostgreSQL 一樣能用。這類「用程式物件操作資料表」的工具統稱 ORM。", "小專案全部寫在 main.py，今天的實作就是這種。中專案把「路由、資料格式、資料表、連線」各放一個檔案。大專案改成一個業務領域一個資料夾（訂單、菜單、會員），每個資料夾裡再有自己的 router、schemas、models、service；menu 與 members 裡面的結構與 orders 相同。alembic 是管理資料表變更紀錄的工具。黃色是資料夾。", "這些檔名是社群慣例，不是 FastAPI 的硬性規定，但照慣例放，別人（以及 Claude）一看就知道去哪裡找。不要一開始就用大專案結構，先小後大。", "先讓學生看清楚「要做出什麼」，再開始請 Claude 動手。這五支 API 剛好對應第一章的 CRUD 表格。資料存在 orders.db 這一個檔案裡，程式透過 SQLAlchemy 讀寫，之後要換成 MySQL 或 PostgreSQL 只需改連線字串。做完這一版之後，後面還會加上點單網頁與登入權限。", "終端機裡的顏色對應右邊三點：黃色是目的，綠色是限制，橘色是請它教你。Claude 動手前會詢問是否允許建立或修改檔案，請學生先讀它要做什麼再同意。這是最適合現場示範的一頁。", "這四個習慣比任何語法都重要。倒帶功能只會還原 Claude 用編輯工具改過的檔案；它透過指令做的事（例如刪除檔案、安裝套件）不會被還原，也不能取代 Git 這類版本控制。對初學者來說，最常見的問題是一次丟給 Claude 太大的需求，出錯後不知道從哪裡查起。", "為什麼要兩個 class？因為「客人能填的」和「資料庫裡存的」不一樣：id 與 done 由系統決定，不能讓客人自己填。OrderRow 來自 SQLAlchemy，對應資料表；OrderIn 來自 Pydantic，FastAPI 用它自動檢查送進來的資料。String(50) 是文字長度上限，MySQL 規定一定要寫，寫了三種資料庫才都能用。另外還有一個 Order class（OrderIn 加上 id 與 done），代表回給客人的資料。", "每一支 API 都是同一個套路：裝飾器決定「什麼請求進來」，函式參數決定「收什麼資料」，函式內容決定「對資料庫做什麼」，return 決定「回什麼」。db.refresh(row) 是把資料庫自動產生的 id 讀回來。其餘三支 API（查單筆、標記完成、刪除）結構相同，可以請學生自己讀，或請 Claude 逐行解釋。", "這些都是實際執行範例程式得到的輸出（1 號訂單是「狀態碼與 JSON」那一頁新增的）。先確認視窗 1 的伺服器還開著。對完全沒碰過終端機的學生，建議以 /docs 的 Try it out 為主，curl 為輔。", "收束第四章：把飲料店比喻、HTTP 動作、JSON、資料表全部串回同一張圖。可以請學生自己用嘴巴講一次「按下 Enter 之後發生了什麼」，講得出來就是真的懂了。", "兩個錯誤都是實際輸出，只省略了標頭，msg 那一行做了節錄（完整內容是 Input should be a valid integer, unable to parse string as an integer）。422 是 FastAPI 依 OrderIn 自動檢查出來的，我們一行檢查程式都沒寫；404 則是 find() 找不到訂單時主動回的。讓學生故意送錯資料，體會「錯誤是正常的」。", "有了畫面，學生才會真的感受到「按鈕 → 請求 → 資料庫 → 畫面更新」這條路。這一頁的截圖來自範例程式 step1 裡的 index.html。讓 FastAPI 直接提供這個網頁，網頁與 API 就在同一個網址下，初學者不必處理跨網域（CORS）的問題。請學生點一張單，再到 /orders 或 /docs 看資料是不是真的進去了。", "fetch 是瀏覽器內建、用來發送請求的功能，寫在網頁的 JavaScript 裡。這堂課不教 JavaScript，學生只需要認得出 method、headers、body 這三樣東西，和 curl 的 -X、-H、-d 一一對應。重點是觀念：API 把「畫面」和「資料」分開，所以同一個後端可以同時服務網頁、手機 App 和其他程式。", "先停下來問學生：「如果全班現在一起打開這個網頁點單，會發生什麼事？」讓他們自己說出問題，再翻到這頁的三個後果。這是第六章的動機：登入解決「你是誰」，資料表關聯解決「這張訂單是誰的」，操作紀錄解決「誰做了什麼」。", "回應上一頁的問題：要知道訂單是誰點的，每個人都得先登入。先分清楚兩個詞：認證是確認身分，授權是決定能做什麼。這張表叫權限表，動手寫程式之前先把它畫出來，是很好的習慣，也可以直接把這張表貼給 Claude 當需求。客人透過 POST /register 自己註冊；店員與店長的帳號由老闆用 create_user.py 建立。", "這頁是整個登入功能的資料設計。users 存帳號；orders 多了一欄 user_id，指向 users 的 id，回答「誰點的」；logs 每一列記錄一次操作：誰（user_id）、做了什麼（action）、哪張訂單（order_id）、什麼時候（created_at）。logs 的 order_id 刻意不設成外鍵，訂單被刪掉之後，紀錄仍然留著。在 SQLAlchemy 裡，外鍵寫成 mapped_column(ForeignKey(\"users.id\"))。", "通行證的正式名稱是 token（這裡用的是 JWT）。它是一長串文字，裡面寫著你是誰、什麼角色、何時到期，並用店家的金鑰簽過名，所以別人偽造不了；範例設定 8 小時後過期，過期就要重新登入。通行證很長，畫面上用「…」省略。對初學者最簡單的示範方式是打開 /docs，按右上角的 Authorize 輸入帳號密碼，之後 Try it out 就會自動帶上通行證。", "加上登入之後程式變多了，所以範例 step2 把它拆成三個檔案：database.py 放連線與三張資料表，auth.py 放登入與權限，main.py 只留路由。這正好是第四章「中專案」的雛形。標記完成那支 API 寫法相同，只是改成 require_role(\"staff\", \"manager\")；點單與看訂單只需要 Depends(current_user)，有登入就好。這一頁對初學者偏難，目標是看得出「權限是掛在路由上的一個檢查」，不必看懂每個字。", "對照第五章的 create_order，只多了三個地方：參數多了 user、訂單多了 user_id、存檔前多寫一筆紀錄。訂單和紀錄在同一次 commit 一起存進去，要嘛都成功、要嘛都不存，不會發生「有訂單卻沒紀錄」。write_log 是 main.py 裡的小函式，內容只有一行：db.add(LogRow(user_id=user.id, action=action, order_id=order_id))。標記完成與刪除也都會呼叫它。", "只加了兩行 if：是客人，就在查詢後面加上「user_id 等於自己」的條件，SQLAlchemy 會翻成 SQL 的 WHERE。TOM 與 AMY 是兩人各自登入後拿到的通行證。另外，客人去查別人的訂單（例如 tom 查 GET /orders/2）會得到 404，系統假裝這張訂單不存在，連「有這張訂單」都不透露。點單網頁在 step2 也加上了登入與註冊，畫面標題改成「我的訂單」。", "這些紀錄是範例程式實際跑出來的。只有店長能看：店員 amy 呼叫 GET /logs 會得到 403「你的角色不能做這件事」。日常生活裡的例子：銀行交易明細、Google 文件的版本紀錄，都是同樣的概念。真正上線的系統，出問題時第一件事就是翻操作紀錄。", "雜湊是單向的：密碼可以算出雜湊，雜湊算不回密碼；登入時是把輸入的密碼再算一次來比對。SECRET_KEY 是簽通行證用的金鑰，一旦外流，任何人都能偽造店長的通行證，所以外流了就要立刻換一把。資料庫的連線字串之後若換成 MySQL 或 PostgreSQL 會含有資料庫密碼，同樣放 .env。提醒學生：不要把真實服務的金鑰貼給任何 AI 工具或公開的地方。左邊畫面的最後一行只節錄了雜湊的開頭。", "三題各藏一個常見的坑，適合拿來討論。暖身題：SQLAlchemy 的 create_all 只會建立還不存在的資料表，不會幫舊表加欄位，所以舊的 orders.db 會出現找不到欄位的錯誤；最簡單的解法是刪掉 orders.db 讓程式重建。進階題：/orders/summary 必須寫在 /orders/{order_id} 之前，否則 summary 會被當成訂單編號而回 422。挑戰題：可以用 Pydantic 的 Field 設定上下限。", "這一頁給學生課後翻查用，上課不必逐條唸。順序大致照課程出現的先後：前兩列是第一、二章，第三列是資料庫與登入。可以請學生挑三個詞，用飲料店的比喻講給隔壁同學聽。", "這四項不分先後，但建議從版本控制開始：有了 Git，學生才敢放心讓 Claude 大改程式。今天的服務只在自己的電腦上（127.0.0.1），部署之後別人才連得到；部署時通常也會一併換成 PostgreSQL 或 MySQL。", "收尾。Claude 可以替你寫程式，但判斷它寫得對不對、決定下一步要什麼，是你的工作。留時間回答問題，並提醒課後練習。"];
+  const slides = [...document.querySelectorAll('.slide')];
+  const stage = document.getElementById('stage');
+  const viewport = document.getElementById('viewport');
+  const nav = document.getElementById('chapters');
+  const count = document.getElementById('count');
+  const prevBtn = document.getElementById("nav-prev");
+  const nextBtn = document.getElementById("nav-next");
+  const notesBox = document.getElementById('notes');
+  const notesText = document.getElementById('notes-text');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const EASE = 'cubic-bezier(.2,.75,.2,1)';
+  let cur = -1;
+
+  /* ---------- scale the stage to fit ---------- */
+  function fit() {
+    const w = viewport.clientWidth, h = viewport.clientHeight;
+    const pad = w < 700 ? 8 : 24;
+    const s = Math.min((w - pad * 2) / 1920, (h - pad * 2) / 1080);
+    stage.style.transform = `scale(${s})`;
+    stage.style.left = `${(w - 1920 * s) / 2}px`;
+    stage.style.top = `${(h - 1080 * s) / 2}px`;
+  }
+  addEventListener('resize', fit);
+  fit();
+
+  /* ---------- chapter bar ---------- */
+  const chips = CHAPTERS.map((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.innerHTML = (c.num ? `<span class="num">${c.num}</span>` : '') + `<span class="label">${c.name}</span><i class="fill"></i>`;
+    if (!c.num) b.querySelector('.label').style.display = 'inline';
+    b.title = c.name;
+    b.addEventListener('click', () => go(c.start));
+    nav.append(b);
+    return b;
+  });
+  const chapterOf = (n) => +slides[n].dataset.ch;
+
+  function updateBar() {
+    const ch = chapterOf(cur);
+    chips.forEach((b, i) => {
+      const c = CHAPTERS[i];
+      b.classList.toggle('active', i === ch);
+      b.classList.toggle('done', i < ch);
+      b.setAttribute('aria-current', i === ch ? 'step' : 'false');
+      const frac = i < ch ? 1 : i > ch ? 0 : (cur - c.start + 1) / c.size;
+      b.querySelector('.fill').style.width = `${frac * 100}%`;
+    });
+    chips[ch].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    count.textContent = `${cur + 1} / ${slides.length}`;
+    prevBtn.disabled = cur === 0;
+    nextBtn.disabled = cur === slides.length - 1;
+    notesText.textContent = NOTES[cur] || '（這一頁沒有備註）';
+  }
+
+  /* ---------- per-slide preparation (once) ---------- */
+  const styleOf = (el) => (el.getAttribute('style') || '').toLowerCase().replace(/\s+/g, '');
+  const isWindow = (el) => /background:#1e1e1e/.test(styleOf(el));
+  const isLayout = (el) => el.tagName === 'DIV' && el.children.length >= 2 && !/background|border|box-shadow/.test(styleOf(el));
+
+  function prepare(slide) {
+    if (slide._prepared) return;
+    slide._prepared = true;
+    // arrows breathe
+    slide.querySelectorAll('p').forEach((p) => {
+      const t = p.textContent.trim();
+      if (t === '→') p.classList.add('flow-r');
+      if (t === '←') p.classList.add('flow-l');
+      if (/border-radius:50%/.test(styleOf(p))) p.classList.add('circle');
+    });
+    // windows: terminals get a cursor, Claude windows a slowly turning mark
+    slide.querySelectorAll('div').forEach((w) => {
+      if (!isWindow(w)) return;
+      const icon = w.querySelector('img');
+      const kind = !icon ? 'term' : /claude/i.test(icon.alt) ? 'claude' : 'code';
+      w.dataset.win = kind;
+      if (kind === 'claude') icon.classList.add('spin-slow');
+      if (kind === 'term') {
+        const lines = w.lastElementChild.querySelectorAll(':scope > p');
+        const last = lines[lines.length - 1];
+        if (last) last.insertAdjacentHTML('beforeend', '<span class="cursor"></span>');
+      }
+    });
+    if (slide.id === 'cover') slide.querySelectorAll('img').forEach((i) => i.classList.add('spin-slow'));
+    // reveal order
+    const targets = [];
+    (function collect(el, depth) {
+      for (const c of el.children) {
+        if (c.tagName === 'ASIDE') continue;
+        if (depth < 3 && isLayout(c)) collect(c, depth + 1);
+        else if (c.children.length || c.textContent.trim() || c.tagName === 'IMG' || c.tagName === 'svg' || c.tagName === 'SVG') targets.push(c);
+      }
+    })(slide, 0);
+    slide._targets = targets;
+  }
+
+  /* ---------- entrance choreography ---------- */
+  function play(slide) {
+    const anims = [];
+    const add = (el, frames, opts) => anims.push(el.animate(frames, { fill: 'backwards', easing: EASE, ...opts }));
+    const n = slide._targets.length;
+    const step = Math.min(85, 1300 / Math.max(n, 1));
+    slide._targets.forEach((el, i) => {
+      const delay = 120 + i * step;
+      const tag = el.tagName;
+      if (tag === 'H1' || tag === 'H2') {
+        add(el, [{ opacity: 0, transform: 'translateY(26px)', filter: 'blur(6px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 750, delay });
+      } else if (el.classList.contains('circle')) {
+        add(el, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.12)', offset: .7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 520, delay });
+      } else if (el.classList.contains('flow-r') || el.classList.contains('flow-l')) {
+        add(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay });
+      } else {
+        add(el, [{ opacity: 0, transform: 'translateY(30px)' }, { opacity: 1, transform: 'none' }], { duration: 650, delay });
+      }
+      // tables: rows slide in one by one
+      if (tag === 'TABLE') {
+        el.querySelectorAll('tr').forEach((tr, k) => add(tr, [{ opacity: 0, transform: 'translateX(-24px)' }, { opacity: 1, transform: 'none' }], { duration: 480, delay: delay + 200 + k * 90 }));
+      }
+      // number circles inside cards pop after their card
+      el.querySelectorAll('.circle').forEach((c, k) => add(c, [{ transform: 'scale(.3)' }, { transform: 'scale(1.15)', offset: .7 }, { transform: 'scale(1)' }], { duration: 520, delay: delay + 180 + k * 60 }));
+      // windows (the element itself or inside it): type the contents
+      const wins = isWindow(el) ? [el] : [...el.querySelectorAll('div')].filter(isWindow);
+      wins.forEach((w) => typeWindow(w, delay + 380, add));
+    });
+    return anims;
+  }
+
+  function typeWindow(w, start, add) {
+    const body = w.lastElementChild;
+    const icon = w.querySelector('img');
+    if (icon && w.dataset.win === 'code') add(icon, [{ transform: 'scale(.4) rotate(-90deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 600, delay: start - 200 });
+    let t = start;
+    body.querySelectorAll(':scope > p').forEach((p) => {
+      const lines = p.innerText.split('\n');
+      const first = lines[0].trim();
+      const isCommand = /^[$>]/.test(first) || /^\(\.venv\)/.test(first);
+      if (w.dataset.win !== 'code' && isCommand) {
+        const chars = Math.max(...lines.map((l) => l.length), 4);
+        const dur = Math.min(260 + chars * 26, 1500);
+        add(p, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: dur, delay: t, easing: `steps(${Math.min(chars, 60)})` });
+        t += dur + 160;
+      } else {
+        const n = lines.length;
+        const dur = Math.min(140 + n * 110, 1200);
+        add(p, [{ clipPath: 'inset(0 0 100% 0)', opacity: .2 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }], { duration: dur, delay: t, easing: `steps(${n}, end)` });
+        t += dur + 120;
+      }
+    });
+  }
+
+  /* ---------- navigation ---------- */
+  // The incoming slide always sits on top (.current). The outgoing slide fades
+  // underneath and is hidden as soon as its fade ends, with a timer as backup,
+  // so going backwards can no longer leave the old slide covering the new one.
+  let running = [];
+  let leaveTimer = null;
+  function settle() {
+    clearTimeout(leaveTimer);
+    slides.forEach((s, i) => {
+      if (i !== cur) s.classList.remove('shown', 'current', 'leaving');
+    });
+  }
+  function go(n, opts = {}) {
+    n = Math.max(0, Math.min(slides.length - 1, n));
+    if (n === cur) return;
+    const dir = n > cur ? 1 : -1;
+    const prev = slides[cur];
+    const next = slides[n];
+    running.forEach((a) => a.cancel());
+    running = [];
+    clearTimeout(leaveTimer);
+    prepare(next);
+    slides.forEach((s) => { if (s !== prev && s !== next) s.classList.remove('shown', 'current', 'leaving'); });
+    next.classList.remove('leaving');
+    next.classList.add('shown', 'current');
+    cur = n;
+    if (prev && !reduce && !opts.instant) {
+      prev.classList.remove('current');
+      prev.classList.add('leaving');
+      const out = prev.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-80 * dir}px)` }], { duration: 380, easing: 'ease-in', fill: 'forwards' });
+      out.finished.then(settle).catch(() => {});
+      leaveTimer = setTimeout(settle, 450);
+      running.push(out);
+      running.push(next.animate([{ opacity: 0, transform: `translateX(${80 * dir}px)` }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 140, easing: EASE, fill: 'backwards' }));
+    } else {
+      settle();
+    }
+    if (!reduce) running.push(...play(next));
+    updateBar();
+    try { history.replaceState(null, '', `#${n + 1}`); } catch (e) {}
+  }
+
+  /* ---------- copy buttons on curl commands ---------- */
+  function commandText(p) {
+    const c = p.cloneNode(true);
+    c.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+    const lines = c.textContent.replace(/\u00a0/g, ' ').split('\n');
+    const out = [];
+    let inCmd = false;
+    for (const raw of lines) {
+      const line = raw.replace(/\s+$/, '');
+      if (/^\$\s*curl\b/.test(line)) { out.push(line.replace(/^\$\s*/, '')); inCmd = /\\$/.test(line); }
+      else if (inCmd) { out.push(line); inCmd = /\\$/.test(line); }
+      else inCmd = false;
+    }
+    return out.join('\n');
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.cssText = 'position:fixed;opacity:0;left:0;top:0';
+    document.body.append(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+    return ok;
+  }
+  slides.forEach((slide) => {
+    slide.querySelectorAll('div').forEach((w) => {
+      if (!isWindow(w)) return;
+      w.lastElementChild.querySelectorAll(':scope > p').forEach((p) => {
+        const cmd = commandText(p);
+        if (!cmd) return;
+        p.classList.add('has-copy');
+        const b = document.createElement('button');
+        b.className = 'copy-btn';
+        b.type = 'button';
+        b.title = cmd;
+        b.setAttribute('aria-label', '複製指令');
+        b.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const ok = await copyText(cmd);
+          b.classList.remove('copied', 'failed');
+          b.classList.add(ok ? 'copied' : 'failed');
+          clearTimeout(b._t);
+          b._t = setTimeout(() => b.classList.remove('copied', 'failed'), 1600);
+          b.blur();
+        });
+        p.append(b);
+      });
+    });
+  });
+
+  prevBtn.addEventListener('click', () => go(cur - 1));
+  nextBtn.addEventListener('click', () => go(cur + 1));
+
+  const notesBtn = document.getElementById('notes-btn');
+  function toggleNotes() {
+    notesBox.hidden = !notesBox.hidden;
+    notesBtn.setAttribute('aria-pressed', String(!notesBox.hidden));
+  }
+  notesBtn.addEventListener('click', toggleNotes);
+
+  const fsBtn = document.getElementById('fs-btn');
+  function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(() => {});
+    } catch (e) {}
+  }
+  fsBtn.addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', () => { fsBtn.textContent = document.fullscreenElement ? '離開全螢幕' : '全螢幕'; setTimeout(fit, 60); });
+
+  addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const k = e.key;
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)) { e.preventDefault(); go(cur + 1); }
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); go(cur - 1); }
+    else if (k === 'Home') go(0);
+    else if (k === 'End') go(slides.length - 1);
+    else if (k === 'n' || k === 'N') toggleNotes();
+    else if (k === 'f' || k === 'F') toggleFullscreen();
+  });
+
+  let touchX = null;
+  viewport.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+  viewport.addEventListener('touchend', (e) => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    if (Math.abs(dx) > 50) go(cur + (dx < 0 ? 1 : -1));
+    touchX = null;
+  });
+
+  addEventListener('hashchange', () => {
+    const h = parseInt((location.hash || '').slice(1), 10);
+    if (h > 0) go(h - 1);
+  });
+
+  /* ---------- start ---------- */
+  function start(data) {
+    const fromHash = parseInt((location.hash || '').slice(1), 10);
+    const n = Number.isInteger(data && data.slide) ? data.slide : (fromHash > 0 ? fromHash - 1 : 0);
+    go(n, { instant: true });
+  }
+  window.claude?.hot?.snapshot?.(() => ({ slide: cur }));
+  if (window.claude?.hot?.ready) window.claude.hot.ready(start);
+  else start(window.claude?.hot?.data ?? {});
+})();
+</script>
+
+</body></html>

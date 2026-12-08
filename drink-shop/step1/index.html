@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>飲料店點單</title>
+  <style>
+    body { font-family: system-ui, "Noto Sans CJK TC", sans-serif; background: #ebe0cf; color: #2a211c; max-width: 560px; margin: 40px auto; padding: 0 16px; }
+    h1 { font-size: 28px; }
+    form, li { background: #fbf7f0; border: 1px solid #dccdb8; border-radius: 12px; padding: 16px; }
+    form { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, select, button { font: inherit; padding: 8px 12px; border: 1px solid #dccdb8; border-radius: 8px; }
+    input[name=drink] { flex: 1; min-width: 140px; }
+    input[name=qty] { width: 64px; }
+    button { background: #b94e26; color: #fbf7f0; border: none; cursor: pointer; }
+    ul { list-style: none; padding: 0; display: grid; gap: 8px; }
+    li { display: flex; justify-content: space-between; }
+    .done { color: #2f7d4f; }
+    .todo { color: #a8431f; }
+  </style>
+</head>
+<body>
+  <h1>飲料店點單</h1>
+  <form id="form">
+    <input name="drink" placeholder="想喝什麼？" required>
+    <select name="sugar">
+      <option>正常甜</option><option selected>半糖</option><option>微糖</option><option>無糖</option>
+    </select>
+    <input name="qty" type="number" value="1" min="1">
+    <button>送出訂單</button>
+  </form>
+  <h2>目前的訂單</h2>
+  <ul id="list"></ul>
+
+  <script>
+    const form = document.getElementById("form");
+    const list = document.getElementById("list");
+
+    // 向後端要所有訂單，畫到畫面上
+    async function loadOrders() {
+      const response = await fetch("/orders");
+      const orders = await response.json();
+      list.replaceChildren(...orders.map((order) => {
+        const li = document.createElement("li");
+        const name = document.createElement("span");
+        name.textContent = `#${order.id} ${order.drink}（${order.sugar}）× ${order.qty}`;
+        const state = document.createElement("span");
+        state.textContent = order.done ? "已完成" : "製作中";
+        state.className = order.done ? "done" : "todo";
+        li.append(name, state);
+        return li;
+      }));
+    }
+
+    // 按下送出：把表單內容用 POST 送給後端
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      await fetch("/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          drink: data.get("drink"),
+          sugar: data.get("sugar"),
+          qty: Number(data.get("qty")),
+        }),
+      });
+      form.reset();
+      loadOrders();
+    });
+
+    loadOrders();
+  </script>
+</body>
+</html>
