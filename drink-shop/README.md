@@ -6,7 +6,7 @@
 
     cd step1
     pip install -r requirements.txt
-    fastapi dev main.py
+    uvicorn main:app --reload
 
 打開 http://127.0.0.1:8000/ 點單，或到 http://127.0.0.1:8000/docs 測試 API。
 
@@ -26,7 +26,7 @@
        python create_user.py amy staff
        python create_user.py boss manager
 
-3. 啟動：`fastapi dev main.py`，到 /docs 按右上角 Authorize 登入。
+3. 啟動：`uvicorn main:app --reload`，到 /docs 按右上角 Authorize 登入。
 
 資料表：users（使用者）、orders（訂單，user_id 記下是誰點的）、logs（操作紀錄）。
 
